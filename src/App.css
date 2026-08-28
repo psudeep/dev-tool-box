@@ -1,31 +1,27 @@
 .app {
   display: flex;
+  flex-direction: column;
   height: 100vh;
-  background-color: #f8f9fa;
+  background-color: #1a1a1a;
 }
 
 .main-content {
   flex: 1;
   padding: 20px;
   overflow-y: auto;
-  background-color: #ffffff;
-  margin-left: 250px;
+  background-color: #1e1e1e;
+  color: #d4d4d4;
+  margin-top: 44px;
 }
 
-.main-content--fullscreen {
+.main-content--no-padding {
   padding: 0;
   overflow: hidden;
-  background-color: #1e1e1e;
 }
 
 /* Responsive design */
 @media (max-width: 768px) {
-  .app {
-    flex-direction: column;
-  }
-  
   .main-content {
-    margin-left: 0;
     padding: 10px;
   }
 }
@@ -43,13 +39,13 @@
 .tool-title {
   font-size: 28px;
   font-weight: 600;
-  color: #333;
+  color: #e0e0e0;
   margin-bottom: 8px;
 }
 
 .tool-description {
   font-size: 16px;
-  color: #666;
+  color: #999;
   line-height: 1.5;
 }
 
@@ -60,23 +56,23 @@
 .section-title {
   font-size: 18px;
   font-weight: 600;
-  color: #333;
+  color: #e0e0e0;
   margin-bottom: 16px;
   padding-bottom: 8px;
-  border-bottom: 2px solid #e9ecef;
+  border-bottom: 2px solid #333;
 }
 
 /* Editor styles */
 .editor-container {
-  border: 1px solid #ddd;
+  border: 1px solid #333;
   border-radius: 4px;
   overflow: hidden;
 }
 
 .editor-toolbar {
-  background-color: #f8f9fa;
+  background-color: #252526;
   padding: 8px 12px;
-  border-bottom: 1px solid #ddd;
+  border-bottom: 1px solid #333;
   display: flex;
   gap: 8px;
   align-items: center;
@@ -110,20 +106,20 @@
 .split-panel-header {
   font-weight: 600;
   margin-bottom: 8px;
-  color: #555;
+  color: #999;
 }
 
 .split-panel-content {
   flex: 1;
-  border: 1px solid #ddd;
+  border: 1px solid #333;
   border-radius: 4px;
   overflow: hidden;
 }
 
 /* Result display */
 .result-container {
-  background-color: #f8f9fa;
-  border: 1px solid #e9ecef;
+  background-color: #252526;
+  border: 1px solid #333;
   border-radius: 4px;
   padding: 16px;
   font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
@@ -133,18 +129,19 @@
   word-break: break-all;
   max-height: 400px;
   overflow-y: auto;
+  color: #d4d4d4;
 }
 
 .result-container.success {
-  background-color: #f8fff8;
-  border-color: #28a745;
-  color: #155724;
+  background-color: rgba(73,204,144,.08);
+  border-color: #49cc90;
+  color: #49cc90;
 }
 
 .result-container.error {
-  background-color: #fff8f8;
-  border-color: #dc3545;
-  color: #721c24;
+  background-color: rgba(249,62,62,.08);
+  border-color: #f93e3e;
+  color: #f93e3e;
 }
 
 /* Loading states */
@@ -153,15 +150,15 @@
   align-items: center;
   justify-content: center;
   padding: 40px;
-  color: #666;
+  color: #999;
 }
 
 .loading::before {
   content: '';
   width: 20px;
   height: 20px;
-  border: 2px solid #e9ecef;
-  border-top: 2px solid #007bff;
+  border: 2px solid #333;
+  border-top: 2px solid #0078d4;
   border-radius: 50%;
   animation: spin 1s linear infinite;
   margin-right: 10px;
@@ -183,23 +180,8 @@
 }
 
 /* Syntax highlighting for JSON */
-.json-key {
-  color: #0066cc;
-  font-weight: bold;
-}
-
-.json-string {
-  color: #009900;
-}
-
-.json-number {
-  color: #cc6600;
-}
-
-.json-boolean {
-  color: #990099;
-}
-
-.json-null {
-  color: #999999;
-} 
+.json-key { color: #9cdcfe; font-weight: bold; }
+.json-string { color: #ce9178; }
+.json-number { color: #b5cea8; }
+.json-boolean { color: #569cd6; }
+.json-null { color: #569cd6; }

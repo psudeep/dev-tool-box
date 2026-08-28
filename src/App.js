@@ -30,13 +30,12 @@ function AppContent() {
   }, [navigate]);
 
   const location = useLocation();
-  const fullscreenRoutes = ['/api-tester'];
-  const isFullscreen = fullscreenRoutes.includes(location.pathname);
+  const isNoPadding = location.pathname === '/api-tester';
 
   return (
     <div className="app">
       <Sidebar />
-      <main className={`main-content${isFullscreen ? ' main-content--fullscreen' : ''}`}>
+      <main className={`main-content${isNoPadding ? ' main-content--no-padding' : ''}`}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/json-formatter" element={<JsonFormatter />} />

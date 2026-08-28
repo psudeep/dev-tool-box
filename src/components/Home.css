@@ -12,7 +12,7 @@
 .home-title {
   font-size: 36px;
   font-weight: 700;
-  color: #2c3e50;
+  color: #e0e0e0;
   margin-bottom: 16px;
   display: flex;
   align-items: center;
@@ -26,7 +26,7 @@
 
 .home-subtitle {
   font-size: 18px;
-  color: #666;
+  color: #999;
   line-height: 1.6;
   max-width: 600px;
   margin: 0 auto;
@@ -40,21 +40,22 @@
 }
 
 .tool-card {
-  background: white;
+  background: #252526;
   border-radius: 12px;
   padding: 24px;
   text-decoration: none;
   color: inherit;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3);
   transition: all 0.3s ease;
-  border: 1px solid #e9ecef;
+  border: 1px solid #333;
 }
 
 .tool-card:hover {
   transform: translateY(-4px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
   text-decoration: none;
   color: inherit;
+  border-color: #444;
 }
 
 .tool-card-header {
@@ -71,13 +72,13 @@
 .tool-card-title {
   font-size: 20px;
   font-weight: 600;
-  color: #2c3e50;
+  color: #e0e0e0;
   margin: 0;
 }
 
 .tool-card-description {
   font-size: 14px;
-  color: #666;
+  color: #999;
   line-height: 1.5;
   margin-bottom: 16px;
 }
@@ -89,8 +90,8 @@
 }
 
 .feature-tag {
-  background-color: #e3f2fd;
-  color: #1976d2;
+  background-color: rgba(0,120,212,.15);
+  color: #4da6ff;
   padding: 4px 8px;
   border-radius: 12px;
   font-size: 11px;
@@ -100,13 +101,13 @@
 .home-footer {
   margin-top: 60px;
   padding-top: 40px;
-  border-top: 1px solid #e9ecef;
+  border-top: 1px solid #333;
 }
 
 .feature-highlights h2 {
   text-align: center;
   font-size: 28px;
-  color: #2c3e50;
+  color: #e0e0e0;
   margin-bottom: 32px;
 }
 
@@ -130,13 +131,13 @@
 .highlight-item h3 {
   font-size: 18px;
   font-weight: 600;
-  color: #2c3e50;
+  color: #d4d4d4;
   margin-bottom: 8px;
 }
 
 .highlight-item p {
   font-size: 14px;
-  color: #666;
+  color: #999;
   line-height: 1.5;
   margin: 0;
 }
@@ -147,13 +148,13 @@
     flex-direction: column;
     gap: 8px;
   }
-  
+
   .tools-grid {
     grid-template-columns: 1fr;
   }
-  
+
   .highlights-grid {
     grid-template-columns: 1fr;
     gap: 24px;
   }
-} 
+}

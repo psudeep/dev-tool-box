@@ -8,7 +8,7 @@ const RegexTester = () => {
   const [testString, setTestString] = useState('');
   const [matches, setMatches] = useState([]);
   const [error, setError] = useState('');
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(true);
   const [highlightedText, setHighlightedText] = useState('');
 
   useEffect(() => {

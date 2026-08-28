@@ -8,7 +8,7 @@ const CurlConverter = () => {
   const [output, setOutput] = useState('');
   const [error, setError] = useState('');
   const [outputFormat, setOutputFormat] = useState('fetch');
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(true);
 
   const parseCurl = (curlCommand) => {
     const result = {

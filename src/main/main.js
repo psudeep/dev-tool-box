@@ -205,6 +205,58 @@ ipcMain.handle('get-app-version', () => {
   return app.getVersion();
 });
 
+// HTTP proxy — bypasses CORS by making requests from the main process
+ipcMain.handle('http-request', async (_event, opts) => {
+  const http = opts.url.startsWith('https') ? require('https') : require('http');
+  const { URL } = require('url');
+  const parsed = new URL(opts.url);
+
+  return new Promise((resolve) => {
+    const reqOpts = {
+      hostname: parsed.hostname,
+      port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
+      path: parsed.pathname + parsed.search,
+      method: opts.method || 'GET',
+      headers: opts.headers || {},
+      timeout: opts.timeout || 30000,
+    };
+
+    const req = http.request(reqOpts, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf-8');
+        const headers = {};
+        // Flatten header arrays
+        for (const [k, v] of Object.entries(res.headers)) {
+          headers[k] = Array.isArray(v) ? v.join(', ') : v;
+        }
+        resolve({
+          status: res.statusCode,
+          statusText: res.statusMessage || '',
+          headers,
+          data: body,
+          error: false,
+        });
+      });
+    });
+
+    req.on('error', (err) => {
+      resolve({ status: 0, statusText: 'Network Error', data: '', headers: {}, error: true, message: err.message });
+    });
+
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ status: 0, statusText: 'Timeout', data: '', headers: {}, error: true, message: 'Request timed out' });
+    });
+
+    if (opts.body) {
+      req.write(typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body));
+    }
+    req.end();
+  });
+});
+
 ipcMain.handle('show-save-dialog', async () => {
   const result = await dialog.showSaveDialog(mainWindow, {
     filters: [

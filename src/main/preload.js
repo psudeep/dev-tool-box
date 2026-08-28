@@ -23,6 +23,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('menu-open', callback);
   },
   
+  // HTTP proxy — bypass CORS via main process
+  httpRequest: (opts) => ipcRenderer.invoke('http-request', opts),
+
   // Cleanup listeners
   removeAllListeners: (channel) => {
     ipcRenderer.removeAllListeners(channel);

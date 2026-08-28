@@ -10,7 +10,7 @@ const MarkdownPreview = () => {
   const [markdownInput, setMarkdownInput] = useState('');
   const [htmlOutput, setHtmlOutput] = useState('');
   const [previewMode, setPreviewMode] = useState('split');
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(true);
 
   const sampleMarkdown = `# Welcome to Markdown Preview
 

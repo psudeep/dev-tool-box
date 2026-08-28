@@ -8,7 +8,7 @@ const Decoder = () => {
   const [output, setOutput] = useState('');
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('base64');
-  const [isDarkMode, setIsDarkMode] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(true);
   const [jwtParts, setJwtParts] = useState({ header: '', payload: '', signature: '' });
 
   const decodeBase64 = () => {

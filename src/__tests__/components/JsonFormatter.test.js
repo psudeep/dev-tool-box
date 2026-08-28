@@ -38,8 +38,8 @@ describe('JsonFormatter', () => {
     render(<JsonFormatter />);
     const darkModeCheckbox = screen.getByLabelText('Dark Mode');
     
-    expect(darkModeCheckbox).not.toBeChecked();
-    fireEvent.click(darkModeCheckbox);
     expect(darkModeCheckbox).toBeChecked();
+    fireEvent.click(darkModeCheckbox);
+    expect(darkModeCheckbox).not.toBeChecked();
   });
 }); 

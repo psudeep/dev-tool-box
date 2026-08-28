@@ -679,21 +679,58 @@ export default function ApiTester() {
     try {
       const finalUrl = buildUrl(tab);
       const h = buildHeaders(tab);
-      let data;
-      if (['POST', 'PUT', 'PATCH'].includes(tab.method) && tab.bodyRaw)
-        try { data = JSON.parse(interpolate(tab.bodyRaw)); } catch { data = interpolate(tab.bodyRaw); }
+      let bodyData;
+      if (['POST', 'PUT', 'PATCH'].includes(tab.method) && tab.bodyRaw) {
+        bodyData = interpolate(tab.bodyRaw);
+      }
 
-      const res = await axios({ method: tab.method.toLowerCase(), url: finalUrl, headers: h, data, timeout: 30000, validateStatus: () => true });
-      const elapsed = Date.now() - start;
-      const bodyStr = typeof res.data === 'string' ? res.data : JSON.stringify(res.data, null, 2);
-      const result = {
-        status: res.status, statusText: res.statusText, headers: res.headers,
-        data: res.data, bodyStr, time: elapsed,
-        size: new TextEncoder().encode(bodyStr).length,
-        timestamp: new Date().toISOString(), error: false,
-      };
-      setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: false, response: result, respTab: 'body' } : t));
-      setHistory(prev => [{ id: Date.now(), method: tab.method, url: finalUrl, status: res.status, time: elapsed, timestamp: result.timestamp }, ...prev.slice(0, 49)]);
+      // Use Electron IPC proxy to bypass CORS, fall back to axios for browser dev
+      const useProxy = window.electronAPI?.httpRequest;
+
+      if (useProxy) {
+        const res = await window.electronAPI.httpRequest({
+          url: finalUrl,
+          method: tab.method,
+          headers: h,
+          body: bodyData || '',
+          timeout: 30000,
+        });
+        const elapsed = Date.now() - start;
+        if (res.error) {
+          setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: false, response: { error: true, message: res.message, status: 'ERR', statusText: 'Network Error', time: elapsed, timestamp: new Date().toISOString() } } : t));
+          return;
+        }
+        // Try to parse JSON response
+        let data = res.data;
+        let bodyStr = res.data;
+        try {
+          data = JSON.parse(res.data);
+          bodyStr = JSON.stringify(data, null, 2);
+        } catch { /* keep as string */ }
+        const result = {
+          status: res.status, statusText: res.statusText, headers: res.headers,
+          data, bodyStr, time: elapsed,
+          size: new TextEncoder().encode(bodyStr).length,
+          timestamp: new Date().toISOString(), error: false,
+        };
+        setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: false, response: result, respTab: 'body' } : t));
+        setHistory(prev => [{ id: Date.now(), method: tab.method, url: finalUrl, status: res.status, time: elapsed, timestamp: result.timestamp }, ...prev.slice(0, 49)]);
+      } else {
+        // Fallback: axios (works in browser, may hit CORS in Electron)
+        let data;
+        if (bodyData) try { data = JSON.parse(bodyData); } catch { data = bodyData; }
+        const res = await axios({ method: tab.method.toLowerCase(), url: finalUrl, headers: h, data, timeout: 30000, validateStatus: () => true });
+        const elapsed = Date.now() - start;
+        const bodyStr = typeof res.data === 'string' ? res.data : JSON.stringify(res.data, null, 2);
+        const result = {
+          status: res.status, statusText: res.statusText, headers: res.headers,
+          data: res.data, bodyStr, time: elapsed,
+          size: new TextEncoder().encode(bodyStr).length,
+          timestamp: new Date().toISOString(), error: false,
+        };
+        setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: false, response: result, respTab: 'body' } : t));
+        setHistory(prev => [{ id: Date.now(), method: tab.method, url: finalUrl, status: res.status, time: elapsed, timestamp: result.timestamp }, ...prev.slice(0, 49)]);
+      }
     } catch (err) {
       const result = { error: true, message: err.message, status: err.response?.status || 'ERR', statusText: err.response?.statusText || 'Network Error', time: Date.now() - start, timestamp: new Date().toISOString() };
       setTabs(prev => prev.map(t => t.id === tabId ? { ...t, loading: false, response: result } : t));
@@ -1499,101 +1536,96 @@ export default function ApiTester() {
   );
 }
 
-/* ── Syntax-highlighted pre ─────────────────────────────── */
+/* ── Syntax-highlighted pre (token-based, no double-replace) ── */
 function SyntaxPre({ code, lang }) {
-  const highlight = (text) => {
-    // Tokenize and colorize based on language
-    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const KW = {
+    cURL: null,
+    Python: new Set(['import','from','def','class','return','if','else','elif','for','in','while','try','except','with','as','not','and','or','True','False','None','print']),
+    TypeScript: new Set(['const','let','var','function','return','if','else','for','while','import','from','export','await','async','new','typeof','class','interface','type','unknown','void','null','undefined','true','false']),
+    Go: new Set(['package','import','func','var','const','if','else','for','return','defer','nil','main','string','error']),
+    Java: new Set(['import','var','new','public','private','class','return','if','else','for','void','static','final','throws','null','true','false']),
+    PHP: new Set(['echo','function','return','if','else','for','while','new','null','true','false']),
+    Ruby: new Set(['require','def','end','class','return','if','else','unless','do','puts','nil','true','false']),
+  };
+  const CURL_FLAGS = new Set(['-X','-H','-d','-u','-L','-k','-s','-v','--location','--header','--data','--data-raw','--request','--compressed','--silent','--insecure']);
+  const keywords = KW[lang] || null;
 
-    let highlighted = esc(text);
-
-    // Strings (double and single quoted)
-    highlighted = highlighted.replace(
-      /(&quot;|"|&#x27;|')([^"'\\]*(?:\\.[^"'\\]*)*)(\1)/g,
-      '<span class="syn-str">$1$2$3</span>'
-    );
-    // More reliable string matching
-    highlighted = highlighted.replace(
-      /"([^"\\]*(?:\\.[^"\\]*)*)"/g,
-      '<span class="syn-str">"$1"</span>'
-    );
-    highlighted = highlighted.replace(
-      /'([^'\\]*(?:\\.[^'\\]*)*)'/g,
-      '<span class="syn-str">\'$1\'</span>'
-    );
-
-    // URLs (before other rules)
-    highlighted = highlighted.replace(
-      /(https?:\/\/[^\s"'<>&]+)/g,
-      '<span class="syn-url">$1</span>'
-    );
-
-    // Comments
-    highlighted = highlighted.replace(
-      /(\/\/[^\n]*)/g,
-      '<span class="syn-cmt">$1</span>'
-    );
-    highlighted = highlighted.replace(
-      /(#[^\n]*)/g,
-      '<span class="syn-cmt">$1</span>'
-    );
-
-    // Keywords per language family
-    if (lang === 'cURL') {
-      highlighted = highlighted.replace(
-        /\b(curl)\b/g,
-        '<span class="syn-cmd">$1</span>'
-      );
-      highlighted = highlighted.replace(
-        /(\s)(-X|-H|-d|--location|--header|--data|--request)\b/g,
-        '$1<span class="syn-flag">$2</span>'
-      );
-    } else if (lang === 'Python') {
-      highlighted = highlighted.replace(
-        /\b(import|from|def|class|return|if|else|elif|for|in|while|try|except|with|as|not|and|or|True|False|None|print)\b/g,
-        '<span class="syn-kw">$1</span>'
-      );
-    } else if (lang === 'TypeScript') {
-      highlighted = highlighted.replace(
-        /\b(const|let|var|function|return|if|else|for|while|import|from|export|await|async|new|typeof|class|interface|type|unknown|void|null|undefined|true|false)\b/g,
-        '<span class="syn-kw">$1</span>'
-      );
-    } else if (lang === 'Go') {
-      highlighted = highlighted.replace(
-        /\b(package|import|func|var|const|if|else|for|return|defer|nil|main|string|error)\b/g,
-        '<span class="syn-kw">$1</span>'
-      );
-    } else if (lang === 'Java') {
-      highlighted = highlighted.replace(
-        /\b(import|var|new|public|private|class|return|if|else|for|void|static|final|throws|null|true|false)\b/g,
-        '<span class="syn-kw">$1</span>'
-      );
-    } else if (lang === 'PHP') {
-      highlighted = highlighted.replace(
-        /\b(echo|function|return|if|else|for|while|new|null|true|false)\b/g,
-        '<span class="syn-kw">$1</span>'
-      );
-      highlighted = highlighted.replace(
-        /(\$\w+)/g,
-        '<span class="syn-var">$1</span>'
-      );
-    } else if (lang === 'Ruby') {
-      highlighted = highlighted.replace(
-        /\b(require|def|end|class|return|if|else|unless|do|puts|nil|true|false)\b/g,
-        '<span class="syn-kw">$1</span>'
-      );
+  const tokenize = (text) => {
+    const tokens = []; // { type, value }
+    let i = 0;
+    while (i < text.length) {
+      // Strings
+      if (text[i] === '"' || text[i] === "'") {
+        const q = text[i];
+        let j = i + 1;
+        while (j < text.length && text[j] !== q) { if (text[j] === '\\') j++; j++; }
+        tokens.push({ type: 'str', value: text.slice(i, j + 1) });
+        i = j + 1;
+        continue;
+      }
+      // URLs
+      if (text.slice(i, i + 8).match(/^https?:\/\//)) {
+        let j = i;
+        while (j < text.length && !/[\s'"]/.test(text[j])) j++;
+        tokens.push({ type: 'url', value: text.slice(i, j) });
+        i = j;
+        continue;
+      }
+      // Comments (// or # at start of line)
+      if ((text[i] === '/' && text[i + 1] === '/') || (text[i] === '#' && (i === 0 || text[i - 1] === '\n'))) {
+        let j = i;
+        while (j < text.length && text[j] !== '\n') j++;
+        tokens.push({ type: 'cmt', value: text.slice(i, j) });
+        i = j;
+        continue;
+      }
+      // PHP variables
+      if (text[i] === '$' && lang === 'PHP') {
+        let j = i + 1;
+        while (j < text.length && /\w/.test(text[j])) j++;
+        tokens.push({ type: 'var', value: text.slice(i, j) });
+        i = j;
+        continue;
+      }
+      // Words / flags
+      if (/[\w-]/.test(text[i]) || (text[i] === '-' && i + 1 < text.length && /[\w-]/.test(text[i + 1]))) {
+        let j = i;
+        if (text[i] === '-') { // flags like -H, --header
+          while (j < text.length && /[\w-]/.test(text[j])) j++;
+        } else {
+          while (j < text.length && /[\w.]/.test(text[j])) j++;
+        }
+        const word = text.slice(i, j);
+        if (lang === 'cURL' && word === 'curl') {
+          tokens.push({ type: 'cmd', value: word });
+        } else if (lang === 'cURL' && CURL_FLAGS.has(word)) {
+          tokens.push({ type: 'flag', value: word });
+        } else if (keywords && keywords.has(word)) {
+          tokens.push({ type: 'kw', value: word });
+        } else if (/^\d[\d.]*$/.test(word)) {
+          tokens.push({ type: 'num', value: word });
+        } else {
+          tokens.push({ type: 'plain', value: word });
+        }
+        i = j;
+        continue;
+      }
+      // Whitespace / symbols — plain
+      tokens.push({ type: 'plain', value: text[i] });
+      i++;
     }
-
-    // Numbers
-    highlighted = highlighted.replace(
-      /\b(\d+\.?\d*)\b/g,
-      '<span class="syn-num">$1</span>'
-    );
-
-    return highlighted;
+    return tokens;
   };
 
-  return <pre dangerouslySetInnerHTML={{ __html: highlight(code) }} />;
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const html = tokenize(code).map(t => {
+    const v = esc(t.value);
+    if (t.type === 'plain') return v;
+    return `<span class="syn-${t.type}">${v}</span>`;
+  }).join('');
+
+  return <pre dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
 /* ── Autocomplete Input ─────────────────────────────────── */
