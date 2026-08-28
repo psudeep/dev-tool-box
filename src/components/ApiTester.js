@@ -5,6 +5,31 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import axios from 'axios';
 import './ApiTester.css';
 
+/* ── common HTTP headers for autocomplete ────────────── */
+const COMMON_HEADERS = [
+  'Accept', 'Accept-Charset', 'Accept-Encoding', 'Accept-Language',
+  'Access-Control-Allow-Credentials', 'Access-Control-Allow-Headers',
+  'Access-Control-Allow-Methods', 'Access-Control-Allow-Origin',
+  'Access-Control-Expose-Headers', 'Access-Control-Max-Age',
+  'Access-Control-Request-Headers', 'Access-Control-Request-Method',
+  'Authorization', 'Cache-Control', 'Connection', 'Content-Disposition',
+  'Content-Encoding', 'Content-Language', 'Content-Length',
+  'Content-Location', 'Content-MD5', 'Content-Range',
+  'Content-Security-Policy', 'Content-Transfer-Encoding',
+  'Content-Type', 'Cookie', 'DNT', 'Date', 'ETag', 'Expect',
+  'Expires', 'Forwarded', 'From', 'Host', 'If-Match',
+  'If-Modified-Since', 'If-None-Match', 'If-Range',
+  'If-Unmodified-Since', 'Keep-Alive', 'Location', 'Max-Forwards',
+  'Origin', 'Pragma', 'Proxy-Authorization', 'Range', 'Referer',
+  'Retry-After', 'Server', 'Set-Cookie', 'Strict-Transport-Security',
+  'TE', 'Token', 'Trailer', 'Transfer-Encoding', 'Upgrade',
+  'User-Agent', 'Vary', 'Via', 'WWW-Authenticate', 'Warning',
+  'X-Api-Key', 'X-Content-Type-Options', 'X-Correlation-Id',
+  'X-Csrf-Token', 'X-Forwarded-For', 'X-Forwarded-Host',
+  'X-Forwarded-Proto', 'X-Frame-Options', 'X-Request-Id',
+  'X-Requested-With', 'X-XSS-Protection',
+];
+
 /* ── tiny helpers ─────────────────────────────────────── */
 const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -81,6 +106,15 @@ export default function ApiTester() {
   const [copiedCurl, setCopiedCurl] = useState(false);
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [showImportCurlModal, setShowImportCurlModal] = useState(false);
+  const [importCurlText, setImportCurlText] = useState('');
+  const [showImportColModal, setShowImportColModal] = useState(false);
+  const [importColJson, setImportColJson] = useState('');
+  const [importColError, setImportColError] = useState('');
+  const [importColDragging, setImportColDragging] = useState(false);
+  const [importColFileName, setImportColFileName] = useState('');
+  const importFileRef = useRef(null);
 
   /* modals */
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -96,6 +130,7 @@ export default function ApiTester() {
   const [colMenuOpen, setColMenuOpen] = useState(null); // colId or null
   const [renamingCol, setRenamingCol] = useState(null); // { id, name } or null
   const colMenuRef = useRef(null);
+  const plusMenuRef = useRef(null);
 
   /* resizable split pane */
   const [reqHeight, setReqHeight] = useState(270);
@@ -158,6 +193,7 @@ export default function ApiTester() {
     const h = (e) => {
       if (methodRef.current && !methodRef.current.contains(e.target)) setMethodOpen(false);
       if (colMenuRef.current && !colMenuRef.current.contains(e.target)) setColMenuOpen(null);
+      if (plusMenuRef.current && !plusMenuRef.current.contains(e.target)) setPlusMenuOpen(false);
     };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
@@ -190,6 +226,296 @@ export default function ApiTester() {
     setActiveId(t.id);
   };
 
+  /* ── cURL import ─────────────────────────────────────── */
+  const parseCurlCommand = (raw) => {
+    // Normalize: join continuation lines, collapse whitespace
+    let cmd = raw.replace(/\\\s*\n/g, ' ').replace(/\s+/g, ' ').trim();
+    if (cmd.startsWith('curl ')) cmd = cmd.substring(5).trim();
+
+    let method = 'GET';
+    let url = '';
+    const headers = [];
+    let bodyRaw = '';
+    let authType = 'none';
+    let bearerToken = '';
+    let basicUser = '';
+    let basicPass = '';
+
+    // Tokenize respecting quotes
+    const tokens = [];
+    let i = 0;
+    while (i < cmd.length) {
+      if (cmd[i] === ' ') { i++; continue; }
+      if (cmd[i] === "'" || cmd[i] === '"') {
+        const q = cmd[i];
+        let j = i + 1;
+        let val = '';
+        while (j < cmd.length && cmd[j] !== q) { val += cmd[j]; j++; }
+        tokens.push(val);
+        i = j + 1;
+      } else {
+        let j = i;
+        while (j < cmd.length && cmd[j] !== ' ') j++;
+        tokens.push(cmd.slice(i, j));
+        i = j;
+      }
+    }
+
+    // Parse tokens
+    for (let t = 0; t < tokens.length; t++) {
+      const tok = tokens[t];
+      if (tok === '-X' || tok === '--request') {
+        method = (tokens[++t] || 'GET').toUpperCase();
+      } else if (tok === '-H' || tok === '--header') {
+        const hdr = tokens[++t] || '';
+        const colonIdx = hdr.indexOf(':');
+        if (colonIdx > 0) {
+          const key = hdr.slice(0, colonIdx).trim();
+          const value = hdr.slice(colonIdx + 1).trim();
+          // Detect auth from header
+          if (key.toLowerCase() === 'authorization') {
+            if (value.toLowerCase().startsWith('bearer ')) {
+              authType = 'bearer';
+              bearerToken = value.slice(7);
+            } else if (value.toLowerCase().startsWith('basic ')) {
+              authType = 'basic';
+              try {
+                const decoded = atob(value.slice(6));
+                const sepIdx = decoded.indexOf(':');
+                basicUser = sepIdx >= 0 ? decoded.slice(0, sepIdx) : decoded;
+                basicPass = sepIdx >= 0 ? decoded.slice(sepIdx + 1) : '';
+              } catch { /* keep raw */ }
+            } else if (value.toLowerCase().startsWith('token ') || value.toLowerCase().startsWith('token=')) {
+              // Token-style auth (e.g. "Token token=xxx")
+              authType = 'bearer';
+              bearerToken = value.replace(/^Token\s+token=/i, '').replace(/^Token\s+/i, '');
+            } else {
+              headers.push({ key, value, enabled: true });
+            }
+          } else {
+            headers.push({ key, value, enabled: true });
+          }
+        }
+      } else if (tok === '-d' || tok === '--data' || tok === '--data-raw' || tok === '--data-binary') {
+        bodyRaw = tokens[++t] || '';
+        if (method === 'GET') method = 'POST';
+      } else if (tok === '-u' || tok === '--user') {
+        const cred = tokens[++t] || '';
+        const sepIdx = cred.indexOf(':');
+        authType = 'basic';
+        basicUser = sepIdx >= 0 ? cred.slice(0, sepIdx) : cred;
+        basicPass = sepIdx >= 0 ? cred.slice(sepIdx + 1) : '';
+      } else if (tok === '--location' || tok === '-L' || tok === '--compressed' || tok === '-s' || tok === '--silent' || tok === '-k' || tok === '--insecure' || tok === '-v' || tok === '--verbose') {
+        // Skip flags with no argument
+      } else if (tok.startsWith('http://') || tok.startsWith('https://')) {
+        url = tok;
+      } else if (!tok.startsWith('-') && !url) {
+        url = tok;
+      }
+    }
+
+    // Build headers array (add empty row at end for UX)
+    const hasContentType = headers.some(h => h.key.toLowerCase() === 'content-type');
+    if (bodyRaw && !hasContentType) {
+      headers.unshift({ key: 'Content-Type', value: 'application/json', enabled: true });
+    }
+    if (!headers.some(h => h.key.toLowerCase() === 'content-type')) {
+      headers.unshift({ key: 'Content-Type', value: 'application/json', enabled: true });
+    }
+    headers.push({ key: '', value: '', enabled: true });
+
+    // Extract params from URL
+    const params = [];
+    try {
+      const u = new URL(url);
+      u.searchParams.forEach((v, k) => params.push({ key: k, value: v, enabled: true }));
+      url = u.origin + u.pathname;
+    } catch { /* keep url as-is */ }
+    params.push({ key: '', value: '', enabled: true });
+
+    return {
+      method,
+      url,
+      headers,
+      params,
+      bodyType: bodyRaw ? 'raw' : 'none',
+      bodyRaw: bodyRaw ? beautifyJson(bodyRaw) : '',
+      authType,
+      bearerToken,
+      basicUser,
+      basicPass,
+    };
+  };
+
+  const doImportCurl = () => {
+    if (!importCurlText.trim()) return;
+    const parsed = parseCurlCommand(importCurlText);
+    const name = parsed.url
+      ? (parsed.url.split('/').filter(Boolean).pop() || 'Imported Request')
+      : 'Imported Request';
+    addTab({ ...parsed, name });
+    setImportCurlText('');
+    setShowImportCurlModal(false);
+  };
+
+  /* ── Postman collection import ─────────────────────── */
+  const parsePostmanRequest = (item) => {
+    const req = item.request || {};
+    const method = (req.method || 'GET').toUpperCase();
+
+    // URL — use raw string
+    const rawUrl = typeof req.url === 'string' ? req.url : req.url?.raw || '';
+
+    // Headers
+    const headers = (req.header || []).map(h => ({
+      key: h.key || '',
+      value: h.value || '',
+      enabled: !h.disabled,
+    }));
+    headers.push({ key: '', value: '', enabled: true });
+
+    // Query params
+    const params = [];
+    if (req.url?.query) {
+      req.url.query.forEach(q => {
+        params.push({ key: q.key || '', value: q.value || '', enabled: !q.disabled });
+      });
+    }
+    params.push({ key: '', value: '', enabled: true });
+
+    // Strip query string from URL if params were extracted
+    let cleanUrl = rawUrl;
+    if (params.length > 1) {
+      const qIdx = rawUrl.indexOf('?');
+      if (qIdx > 0) cleanUrl = rawUrl.slice(0, qIdx);
+    }
+
+    // Body
+    let bodyType = 'none';
+    let bodyRaw = '';
+    if (req.body) {
+      if (req.body.mode === 'raw') {
+        bodyType = 'raw';
+        bodyRaw = req.body.raw || '';
+      } else if (req.body.mode === 'formdata') {
+        bodyType = 'form-data';
+      } else if (req.body.mode === 'urlencoded') {
+        bodyType = 'x-www-form-urlencoded';
+      }
+    }
+
+    // Auth
+    let authType = 'none';
+    let bearerToken = '';
+    let basicUser = '';
+    let basicPass = '';
+    if (req.auth) {
+      if (req.auth.type === 'bearer') {
+        authType = 'bearer';
+        const tokenEntry = (req.auth.bearer || []).find(b => b.key === 'token');
+        bearerToken = tokenEntry?.value || '';
+      } else if (req.auth.type === 'basic') {
+        authType = 'basic';
+        const userEntry = (req.auth.basic || []).find(b => b.key === 'username');
+        const passEntry = (req.auth.basic || []).find(b => b.key === 'password');
+        basicUser = userEntry?.value || '';
+        basicPass = passEntry?.value || '';
+      }
+    }
+
+    return {
+      id: uid(),
+      name: item.name || 'Untitled Request',
+      method,
+      url: cleanUrl,
+      headers,
+      params,
+      bodyType,
+      bodyRaw,
+      authType,
+      bearerToken,
+      basicUser,
+      basicPass,
+    };
+  };
+
+  // Recursively flatten nested folders
+  const flattenPostmanItems = (items) => {
+    const result = [];
+    for (const item of items || []) {
+      if (item.item) {
+        // It's a folder — recurse
+        result.push(...flattenPostmanItems(item.item));
+      } else if (item.request) {
+        result.push(item);
+      }
+    }
+    return result;
+  };
+
+  const doImportCollection = (jsonStr) => {
+    let data;
+    try {
+      data = JSON.parse(jsonStr);
+    } catch (e) {
+      setImportColError('Invalid JSON: ' + e.message);
+      return;
+    }
+
+    // Validate it looks like a Postman collection
+    if (!data.info?.name && !data.item) {
+      setImportColError('This doesn\'t look like a Postman collection. Expected "info.name" and "item" array.');
+      return;
+    }
+
+    const colName = data.info?.name || 'Imported Collection';
+    const colId = uid();
+
+    // Flatten nested folders and parse requests
+    const flatItems = flattenPostmanItems(data.item);
+    const requests = flatItems.map(parsePostmanRequest);
+
+    // Create the collection
+    const col = { id: colId, name: colName, requests };
+    setCollections(prev => [...prev, col]);
+    setExpandedCols(prev => ({ ...prev, [colId]: true }));
+
+    // Import collection-level variables as an environment
+    if (data.variable && data.variable.length > 0) {
+      const envId = uid();
+      const envVars = data.variable.map(v => ({
+        key: v.key || '',
+        value: v.value || '',
+      }));
+      const env = { id: envId, name: colName + ' Env', vars: envVars };
+      setEnvironments(prev => [...prev, env]);
+      setActiveEnvId(envId);
+    }
+
+    // Reset and close
+    setImportColJson('');
+    setImportColError('');
+    setImportColFileName('');
+    setShowImportColModal(false);
+  };
+
+  const handleImportFile = (file) => {
+    if (!file) return;
+    if (!file.name.endsWith('.json')) {
+      setImportColError('Please select a .json file');
+      return;
+    }
+    setImportColFileName(file.name);
+    setImportColError('');
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target.result;
+      setImportColJson(text);
+    };
+    reader.onerror = () => setImportColError('Failed to read file');
+    reader.readAsText(file);
+  };
+
   /* ── env interpolation ──────────────────────────────── */
   const interpolate = useCallback((str) => {
     if (!str) return str;
@@ -219,20 +545,127 @@ export default function ApiTester() {
     return h;
   };
 
-  const generateCurl = (tab = at) => {
-    const u = buildUrl(tab);
-    const h = buildHeaders(tab);
-    let curl = `curl -X ${tab.method} '${u}'`;
-    Object.entries(h).forEach(([k, v]) => { curl += ` \\\n  -H '${k}: ${v}'`; });
-    if (['POST', 'PUT', 'PATCH'].includes(tab.method) && tab.bodyRaw)
-      curl += ` \\\n  -d '${interpolate(tab.bodyRaw).replace(/'/g, "\\'")}'`;
-    return curl;
+  /* ── code snippet generators ────────────────────────── */
+  const CODE_LANGS = ['cURL', 'Python', 'TypeScript', 'Go', 'Java', 'PHP', 'Ruby'];
+
+  const getBodyStr = (tab) => {
+    const raw = interpolate(tab.bodyRaw);
+    try { return JSON.stringify(JSON.parse(raw), null, 4); } catch { return raw; }
   };
 
-  const copyCurl = () => {
-    navigator.clipboard.writeText(generateCurl());
+  const generateSnippet = (lang, tab = at) => {
+    const u = buildUrl(tab);
+    const h = buildHeaders(tab);
+    const hasBody = ['POST', 'PUT', 'PATCH'].includes(tab.method) && tab.bodyRaw;
+    const body = hasBody ? getBodyStr(tab) : '';
+    const hEntries = Object.entries(h);
+
+    switch (lang) {
+      case 'cURL': {
+        let c = `curl ${u} \\`;
+        c += `\n    -X ${tab.method} \\`;
+        hEntries.forEach(([k, v]) => { c += `\n    -H "${k}: ${v}" \\`; });
+        if (hasBody) { c += `\n    -d '${body}'`; }
+        else { c = c.replace(/ \\$/, ''); }
+        return c;
+      }
+      case 'Python': {
+        let p = `import requests\n\n`;
+        p += `url = "${u}"\n`;
+        if (hEntries.length) {
+          p += `headers = {\n`;
+          hEntries.forEach(([k, v]) => { p += `    "${k}": "${v}",\n`; });
+          p += `}\n`;
+        }
+        if (hasBody) { p += `payload = ${body}\n\n`; }
+        else { p += `\n`; }
+        p += `response = requests.${tab.method.toLowerCase()}(\n    url`;
+        if (hEntries.length) p += `,\n    headers=headers`;
+        if (hasBody) p += `,\n    json=payload`;
+        p += `\n)\n\nprint(response.status_code)\nprint(response.json())`;
+        return p;
+      }
+      case 'TypeScript': {
+        let t = '';
+        if (hEntries.length || hasBody) {
+          t += `const options: RequestInit = {\n`;
+          t += `    method: "${tab.method}",\n`;
+          if (hEntries.length) {
+            t += `    headers: {\n`;
+            hEntries.forEach(([k, v]) => { t += `        "${k}": "${v}",\n`; });
+            t += `    },\n`;
+          }
+          if (hasBody) { t += `    body: JSON.stringify(${body}),\n`; }
+          t += `};\n\n`;
+        }
+        t += `const response = await fetch("${u}"`;
+        if (hEntries.length || hasBody) t += `, options`;
+        t += `);\nconst data: unknown = await response.json();\nconsole.log(data);`;
+        return t;
+      }
+      case 'Go': {
+        let g = `package main\n\nimport (\n    "fmt"\n    "io"\n    "net/http"\n`;
+        if (hasBody) g += `    "strings"\n`;
+        g += `)\n\nfunc main() {\n`;
+        if (hasBody) {
+          g += `    payload := strings.NewReader(\`${body}\`)\n`;
+          g += `    req, _ := http.NewRequest("${tab.method}", "${u}", payload)\n`;
+        } else {
+          g += `    req, _ := http.NewRequest("${tab.method}", "${u}", nil)\n`;
+        }
+        hEntries.forEach(([k, v]) => { g += `    req.Header.Set("${k}", "${v}")\n`; });
+        g += `\n    resp, _ := http.DefaultClient.Do(req)\n    defer resp.Body.Close()\n`;
+        g += `    body, _ := io.ReadAll(resp.Body)\n    fmt.Println(string(body))\n}`;
+        return g;
+      }
+      case 'Java': {
+        let j = `import java.net.http.*;\nimport java.net.URI;\n\n`;
+        j += `var client = HttpClient.newHttpClient();\n`;
+        j += `var request = HttpRequest.newBuilder()\n`;
+        j += `    .uri(URI.create("${u}"))\n`;
+        j += `    .method("${tab.method}"`;
+        if (hasBody) { j += `, HttpRequest.BodyPublishers.ofString(${JSON.stringify(body)}))\n`; }
+        else { j += `, HttpRequest.BodyPublishers.noBody())\n`; }
+        hEntries.forEach(([k, v]) => { j += `    .header("${k}", "${v}")\n`; });
+        j += `    .build();\n\n`;
+        j += `var response = client.send(request, HttpResponse.BodyHandlers.ofString());\nSystem.out.println(response.body());`;
+        return j;
+      }
+      case 'PHP': {
+        let p = `<?php\n\n$ch = curl_init();\n`;
+        p += `curl_setopt($ch, CURLOPT_URL, "${u}");\n`;
+        p += `curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);\n`;
+        p += `curl_setopt($ch, CURLOPT_CUSTOMREQUEST, "${tab.method}");\n`;
+        if (hEntries.length) {
+          p += `curl_setopt($ch, CURLOPT_HTTPHEADER, [\n`;
+          hEntries.forEach(([k, v]) => { p += `    "${k}: ${v}",\n`; });
+          p += `]);\n`;
+        }
+        if (hasBody) { p += `curl_setopt($ch, CURLOPT_POSTFIELDS, '${body}');\n`; }
+        p += `\n$response = curl_exec($ch);\ncurl_close($ch);\n\necho $response;`;
+        return p;
+      }
+      case 'Ruby': {
+        let r = `require "net/http"\nrequire "json"\nrequire "uri"\n\n`;
+        r += `uri = URI.parse("${u}")\nhttp = Net::HTTP.new(uri.host, uri.port)\n`;
+        r += `http.use_ssl = uri.scheme == "https"\n\n`;
+        const rubyMethod = tab.method.charAt(0) + tab.method.slice(1).toLowerCase();
+        r += `request = Net::HTTP::${rubyMethod}.new(uri.request_uri)\n`;
+        hEntries.forEach(([k, v]) => { r += `request["${k}"] = "${v}"\n`; });
+        if (hasBody) { r += `request.body = '${body}'\n`; }
+        r += `\nresponse = http.request(request)\nputs response.body`;
+        return r;
+      }
+      default: return '';
+    }
+  };
+
+  const [codeLang, setCodeLang] = useState('cURL');
+
+  const copySnippet = () => {
+    navigator.clipboard.writeText(generateSnippet(codeLang));
     setCopiedCurl(true);
-    setTimeout(() => setCopiedCurl(false), 2000);
+    setTimeout(() => setCopiedCurl(false), 2500);
   };
 
   /* ── make request ───────────────────────────────────── */
@@ -562,12 +995,39 @@ export default function ApiTester() {
               </div>
             ))}
           </div>
-          {/* New tab button — always visible */}
-          <button
-            className="apt-tabbar-add"
-            onClick={() => addTab()}
-            title="New Request (Ctrl+T)"
-          >＋</button>
+          {/* New tab + dropdown — always visible */}
+          <div className="apt-plus-wrap" ref={plusMenuRef}>
+            <button
+              className="apt-tabbar-add"
+              onClick={() => addTab()}
+              title="New Request (Ctrl+T)"
+            >＋</button>
+            <button
+              className={`apt-plus-chevron ${plusMenuOpen ? 'apt-plus-chevron--open' : ''}`}
+              onClick={() => setPlusMenuOpen(o => !o)}
+              title="New Request, Import cURL, New Collection…"
+            >▾</button>
+            {plusMenuOpen && (
+              <div className="apt-plus-menu">
+                <button onClick={() => { addTab(); setPlusMenuOpen(false); }}>
+                  <span className="apt-plus-icon apt-plus-icon--req" />New Request
+                </button>
+                <button onClick={() => { setShowImportCurlModal(true); setPlusMenuOpen(false); }}>
+                  <span className="apt-plus-icon apt-plus-icon--curl" />Import cURL
+                </button>
+                <button onClick={() => { duplicateTab(); setPlusMenuOpen(false); }}>
+                  <span className="apt-plus-icon apt-plus-icon--dup" />Duplicate Tab
+                </button>
+                <div className="apt-plus-menu-divider" />
+                <button onClick={() => { setShowNewColModal(true); setPlusMenuOpen(false); }}>
+                  <span className="apt-plus-icon apt-plus-icon--col" />New Collection
+                </button>
+                <button onClick={() => { setShowImportColModal(true); setImportColJson(''); setImportColError(''); setImportColFileName(''); setPlusMenuOpen(false); }}>
+                  <span className="apt-plus-icon apt-plus-icon--import" />Import Collection
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* ── Breadcrumb + actions ── */}
@@ -578,7 +1038,7 @@ export default function ApiTester() {
           </div>
           <div className="apt-crumb-actions">
             <button className="apt-btn-ghost" onClick={openSaveModal}>💾 Save</button>
-            <button className={`apt-btn-ghost ${copiedCurl ? 'apt-btn-ghost--ok' : ''}`} onClick={copyCurl}>⎘ {copiedCurl ? 'Copied!' : 'Copy cURL'}</button>
+            <button className={`apt-btn-ghost ${copiedCurl ? 'apt-btn-ghost--ok' : ''}`} onClick={() => { navigator.clipboard.writeText(generateSnippet('cURL')); setCopiedCurl(true); setTimeout(() => setCopiedCurl(false), 2500); }}>⎘ {copiedCurl ? 'Copied!' : 'Copy cURL'}</button>
             <button className={`apt-btn-ghost ${showHistory ? 'apt-btn-ghost--active' : ''}`} onClick={() => setShowHistory(h => !h)}>
               ⏱ History {history.length > 0 && <span className="apt-badge">{history.length}</span>}
             </button>
@@ -690,6 +1150,7 @@ export default function ApiTester() {
                 onUpdate={(i, f, v) => updateRow('headers', i, f, v)}
                 onRemove={i => removeRow('headers', i)}
                 kPlaceholder="Header name" vPlaceholder="value"
+                keySuggestions={COMMON_HEADERS}
               />
             )}
 
@@ -761,9 +1222,9 @@ export default function ApiTester() {
           <div className="apt-resp-bar">
             <div className="apt-req-tabs">
               <div className="apt-req-tabs-left">
-                {['body', 'headers', 'curl'].map(t => (
+                {['body', 'headers', 'code'].map(t => (
                   <button key={t} className={`apt-rtab ${at.respTab === t ? 'active' : ''}`} onClick={() => upd({ respTab: t })}>
-                    {t === 'curl' ? 'cURL Preview' : t.charAt(0).toUpperCase() + t.slice(1)}
+                    {t === 'code' ? 'Code Snippet' : t.charAt(0).toUpperCase() + t.slice(1)}
                   </button>
                 ))}
               </div>
@@ -780,16 +1241,38 @@ export default function ApiTester() {
           </div>
 
           <div className="apt-resp-body">
-            {at.loading && (
+            {at.respTab !== 'code' && at.loading && (
               <div className="apt-resp-empty"><div className="apt-spinner" /><p>Sending request…</p></div>
             )}
-            {!at.loading && !at.response && (
+            {at.respTab !== 'code' && !at.loading && !at.response && (
               <div className="apt-resp-empty">
                 <p>Send request to get a response</p>
                 <span className="apt-shortcut">⌘ ↵</span>
               </div>
             )}
-            {!at.loading && at.response && (
+            {/* Code snippet — always available regardless of response */}
+            {at.respTab === 'code' && (
+              <div className="apt-curl-prev">
+                <div className="apt-curl-header">
+                  <div className="apt-code-tabs">
+                    {CODE_LANGS.map(l => (
+                      <button key={l} className={`apt-code-tab ${codeLang === l ? 'apt-code-tab--active' : ''}`} onClick={() => setCodeLang(l)}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
+                  <button className={`apt-curl-copy-icon ${copiedCurl ? 'apt-curl-copy-icon--ok' : ''}`} onClick={copySnippet} title="Copy to clipboard">
+                    {copiedCurl ? (
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M3 8.5L6.5 12L13 4" stroke="#49cc90" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                    ) : (
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="5" y="5" width="8" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.5"/><path d="M3 11V3a1.5 1.5 0 011.5-1.5H11" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+                    )}
+                  </button>
+                </div>
+                <SyntaxPre code={generateSnippet(codeLang)} lang={codeLang} />
+              </div>
+            )}
+            {at.respTab !== 'code' && !at.loading && at.response && (
               <>
                 {at.respTab === 'body' && (
                   at.response.error
@@ -804,12 +1287,6 @@ export default function ApiTester() {
                         <span className="apt-hdr-v">{String(v)}</span>
                       </div>
                     ))}
-                  </div>
-                )}
-                {at.respTab === 'curl' && (
-                  <div className="apt-curl-prev">
-                    <pre>{generateCurl()}</pre>
-                    <button className="apt-copy-btn apt-curl-copy" onClick={copyCurl}>{copiedCurl ? '✓' : 'Copy'}</button>
                   </div>
                 )}
               </>
@@ -872,6 +1349,107 @@ export default function ApiTester() {
         </Modal>
       )}
 
+      {showImportCurlModal && (
+        <Modal title="Import cURL" onClose={() => { setShowImportCurlModal(false); setImportCurlText(''); }}>
+          <p className="apt-hint" style={{ margin: '0 0 4px' }}>Paste a cURL command below. Headers, auth, body, and query params will be parsed automatically.</p>
+          <textarea
+            className="apt-curl-textarea"
+            rows={8}
+            placeholder={`curl --location --request POST 'https://api.example.com/endpoint' \\\n--header 'Authorization: Bearer token123' \\\n--header 'Content-Type: application/json' \\\n--data '{"key": "value"}'`}
+            value={importCurlText}
+            onChange={e => setImportCurlText(e.target.value)}
+            autoFocus
+            onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) doImportCurl(); }}
+          />
+          <div className="apt-modal-actions">
+            <span className="apt-hint" style={{ flex: 1, fontSize: 10 }}>⌘↵ to import</span>
+            <button className="apt-send-btn" style={{ borderRadius: 4 }} onClick={doImportCurl} disabled={!importCurlText.trim()}>Import</button>
+            <button className="apt-btn-ghost" onClick={() => { setShowImportCurlModal(false); setImportCurlText(''); }}>Cancel</button>
+          </div>
+        </Modal>
+      )}
+
+      {showImportColModal && (
+        <Modal title="Import Postman Collection" onClose={() => { setShowImportColModal(false); setImportColJson(''); setImportColError(''); setImportColFileName(''); }} wide>
+          <p className="apt-hint" style={{ margin: 0 }}>
+            Import a Postman v2.1 collection (.json). Drag & drop, select a file, or paste the JSON directly.
+          </p>
+
+          {/* Drop zone / file picker */}
+          <div
+            className={`apt-import-dropzone ${importColDragging ? 'apt-import-dropzone--active' : ''} ${importColFileName ? 'apt-import-dropzone--loaded' : ''}`}
+            onDragOver={e => { e.preventDefault(); setImportColDragging(true); }}
+            onDragLeave={() => setImportColDragging(false)}
+            onDrop={e => {
+              e.preventDefault();
+              setImportColDragging(false);
+              const file = e.dataTransfer.files[0];
+              handleImportFile(file);
+            }}
+            onClick={() => !importColFileName && importFileRef.current?.click()}
+          >
+            <input
+              ref={importFileRef}
+              type="file"
+              accept=".json"
+              style={{ display: 'none' }}
+              onChange={e => { handleImportFile(e.target.files[0]); e.target.value = ''; }}
+            />
+            {importColFileName ? (
+              <div className="apt-import-file-info">
+                <span className="apt-import-file-icon">✓</span>
+                <span className="apt-import-file-name">{importColFileName}</span>
+                <button className="apt-import-file-clear" onClick={e => { e.stopPropagation(); setImportColFileName(''); setImportColJson(''); setImportColError(''); }}>✕</button>
+              </div>
+            ) : (
+              <>
+                <div className="apt-import-drop-icon">↓</div>
+                <p>Drag & drop a <strong>.json</strong> file here</p>
+                <p className="apt-import-drop-or">or click to select file</p>
+              </>
+            )}
+          </div>
+
+          {/* OR divider */}
+          <div className="apt-import-divider"><span>OR</span></div>
+
+          {/* Paste JSON */}
+          <textarea
+            className="apt-curl-textarea"
+            rows={6}
+            placeholder='Paste Postman collection JSON here...'
+            value={importColJson}
+            onChange={e => { setImportColJson(e.target.value); setImportColError(''); setImportColFileName(''); }}
+          />
+
+          {/* Error */}
+          {importColError && (
+            <div className="apt-json-err"><span>⚠</span>{importColError}</div>
+          )}
+
+          {/* Preview info */}
+          {importColJson && !importColError && (() => {
+            try {
+              const preview = JSON.parse(importColJson);
+              const itemCount = flattenPostmanItems(preview.item).length;
+              const varCount = (preview.variable || []).length;
+              return (
+                <div className="apt-import-preview">
+                  <span className="apt-import-preview-name">{preview.info?.name || 'Collection'}</span>
+                  <span className="apt-import-preview-meta">{itemCount} request{itemCount !== 1 ? 's' : ''}</span>
+                  {varCount > 0 && <span className="apt-import-preview-meta">{varCount} variable{varCount !== 1 ? 's' : ''} (will create environment)</span>}
+                </div>
+              );
+            } catch { return null; }
+          })()}
+
+          <div className="apt-modal-actions">
+            <button className="apt-send-btn" style={{ borderRadius: 4 }} onClick={() => doImportCollection(importColJson)} disabled={!importColJson.trim()}>Import Collection</button>
+            <button className="apt-btn-ghost" onClick={() => { setShowImportColModal(false); setImportColJson(''); setImportColError(''); setImportColFileName(''); }}>Cancel</button>
+          </div>
+        </Modal>
+      )}
+
       {showEnvModal && (
         <Modal title="Manage Environments" onClose={() => setShowEnvModal(false)} wide>
           <div className="apt-env-layout">
@@ -921,15 +1499,200 @@ export default function ApiTester() {
   );
 }
 
+/* ── Syntax-highlighted pre ─────────────────────────────── */
+function SyntaxPre({ code, lang }) {
+  const highlight = (text) => {
+    // Tokenize and colorize based on language
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    let highlighted = esc(text);
+
+    // Strings (double and single quoted)
+    highlighted = highlighted.replace(
+      /(&quot;|"|&#x27;|')([^"'\\]*(?:\\.[^"'\\]*)*)(\1)/g,
+      '<span class="syn-str">$1$2$3</span>'
+    );
+    // More reliable string matching
+    highlighted = highlighted.replace(
+      /"([^"\\]*(?:\\.[^"\\]*)*)"/g,
+      '<span class="syn-str">"$1"</span>'
+    );
+    highlighted = highlighted.replace(
+      /'([^'\\]*(?:\\.[^'\\]*)*)'/g,
+      '<span class="syn-str">\'$1\'</span>'
+    );
+
+    // URLs (before other rules)
+    highlighted = highlighted.replace(
+      /(https?:\/\/[^\s"'<>&]+)/g,
+      '<span class="syn-url">$1</span>'
+    );
+
+    // Comments
+    highlighted = highlighted.replace(
+      /(\/\/[^\n]*)/g,
+      '<span class="syn-cmt">$1</span>'
+    );
+    highlighted = highlighted.replace(
+      /(#[^\n]*)/g,
+      '<span class="syn-cmt">$1</span>'
+    );
+
+    // Keywords per language family
+    if (lang === 'cURL') {
+      highlighted = highlighted.replace(
+        /\b(curl)\b/g,
+        '<span class="syn-cmd">$1</span>'
+      );
+      highlighted = highlighted.replace(
+        /(\s)(-X|-H|-d|--location|--header|--data|--request)\b/g,
+        '$1<span class="syn-flag">$2</span>'
+      );
+    } else if (lang === 'Python') {
+      highlighted = highlighted.replace(
+        /\b(import|from|def|class|return|if|else|elif|for|in|while|try|except|with|as|not|and|or|True|False|None|print)\b/g,
+        '<span class="syn-kw">$1</span>'
+      );
+    } else if (lang === 'TypeScript') {
+      highlighted = highlighted.replace(
+        /\b(const|let|var|function|return|if|else|for|while|import|from|export|await|async|new|typeof|class|interface|type|unknown|void|null|undefined|true|false)\b/g,
+        '<span class="syn-kw">$1</span>'
+      );
+    } else if (lang === 'Go') {
+      highlighted = highlighted.replace(
+        /\b(package|import|func|var|const|if|else|for|return|defer|nil|main|string|error)\b/g,
+        '<span class="syn-kw">$1</span>'
+      );
+    } else if (lang === 'Java') {
+      highlighted = highlighted.replace(
+        /\b(import|var|new|public|private|class|return|if|else|for|void|static|final|throws|null|true|false)\b/g,
+        '<span class="syn-kw">$1</span>'
+      );
+    } else if (lang === 'PHP') {
+      highlighted = highlighted.replace(
+        /\b(echo|function|return|if|else|for|while|new|null|true|false)\b/g,
+        '<span class="syn-kw">$1</span>'
+      );
+      highlighted = highlighted.replace(
+        /(\$\w+)/g,
+        '<span class="syn-var">$1</span>'
+      );
+    } else if (lang === 'Ruby') {
+      highlighted = highlighted.replace(
+        /\b(require|def|end|class|return|if|else|unless|do|puts|nil|true|false)\b/g,
+        '<span class="syn-kw">$1</span>'
+      );
+    }
+
+    // Numbers
+    highlighted = highlighted.replace(
+      /\b(\d+\.?\d*)\b/g,
+      '<span class="syn-num">$1</span>'
+    );
+
+    return highlighted;
+  };
+
+  return <pre dangerouslySetInnerHTML={{ __html: highlight(code) }} />;
+}
+
+/* ── Autocomplete Input ─────────────────────────────────── */
+function AutocompleteInput({ value, onChange, placeholder, suggestions, className }) {
+  const [open, setOpen] = useState(false);
+  const [highlighted, setHighlighted] = useState(-1);
+  const wrapRef = useRef(null);
+  const listRef = useRef(null);
+
+  const filtered = suggestions.filter(s =>
+    !value ? true : s.toLowerCase().includes(value.toLowerCase())
+  );
+
+  // close on outside click
+  useEffect(() => {
+    const handler = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  // scroll highlighted item into view
+  useEffect(() => {
+    if (highlighted >= 0 && listRef.current) {
+      const item = listRef.current.children[highlighted];
+      if (item) item.scrollIntoView({ block: 'nearest' });
+    }
+  }, [highlighted]);
+
+  const onKeyDown = (e) => {
+    if (!open) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { setOpen(true); setHighlighted(0); e.preventDefault(); }
+      return;
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlighted(h => (h + 1) % filtered.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlighted(h => (h - 1 + filtered.length) % filtered.length);
+    } else if (e.key === 'Enter' && highlighted >= 0 && filtered[highlighted]) {
+      e.preventDefault();
+      onChange(filtered[highlighted]);
+      setOpen(false);
+      setHighlighted(-1);
+    } else if (e.key === 'Escape') {
+      setOpen(false);
+      setHighlighted(-1);
+    }
+  };
+
+  return (
+    <div className="apt-ac-wrap" ref={wrapRef}>
+      <input
+        className={className}
+        placeholder={placeholder}
+        value={value}
+        onChange={e => { onChange(e.target.value); setOpen(true); setHighlighted(-1); }}
+        onFocus={() => { setOpen(true); setHighlighted(-1); }}
+        onKeyDown={onKeyDown}
+      />
+      {open && filtered.length > 0 && (
+        <div className="apt-ac-dropdown" ref={listRef}>
+          {filtered.map((s, i) => (
+            <div
+              key={s}
+              className={`apt-ac-item ${i === highlighted ? 'apt-ac-item--hl' : ''}`}
+              onMouseEnter={() => setHighlighted(i)}
+              onMouseDown={(e) => { e.preventDefault(); onChange(s); setOpen(false); }}
+            >
+              {s}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /* ── KV table ────────────────────────────────────────────── */
-function KVTable({ rows, onAdd, onUpdate, onRemove, kPlaceholder, vPlaceholder }) {
+function KVTable({ rows, onAdd, onUpdate, onRemove, kPlaceholder, vPlaceholder, keySuggestions }) {
   return (
     <div className="apt-kv">
       <div className="apt-kv-header"><span /><span>Key</span><span>Value</span><span /></div>
       {rows.map((row, i) => (
         <div key={i} className="apt-kv-row">
           <input type="checkbox" checked={row.enabled} onChange={e => onUpdate(i, 'enabled', e.target.checked)} />
-          <input className="apt-field apt-field--mono" placeholder={kPlaceholder} value={row.key} onChange={e => onUpdate(i, 'key', e.target.value)} />
+          {keySuggestions ? (
+            <AutocompleteInput
+              className="apt-field apt-field--mono"
+              placeholder={kPlaceholder}
+              value={row.key}
+              onChange={val => onUpdate(i, 'key', val)}
+              suggestions={keySuggestions}
+            />
+          ) : (
+            <input className="apt-field apt-field--mono" placeholder={kPlaceholder} value={row.key} onChange={e => onUpdate(i, 'key', e.target.value)} />
+          )}
           <input className="apt-field apt-field--mono" placeholder={vPlaceholder} value={row.value} onChange={e => onUpdate(i, 'value', e.target.value)} />
           <button className="apt-kv-rm" onClick={() => onRemove(i)}>✕</button>
         </div>
