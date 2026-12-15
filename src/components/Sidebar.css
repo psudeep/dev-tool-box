@@ -1,56 +1,143 @@
 /* ═══════════════════════════════════════════════════════════
-   TOP NAV BAR
+   UNIFIED DESKTOP TOP NAV BAR
    ═══════════════════════════════════════════════════════════ */
 
 .topnav {
   align-items: center;
-  background: #1a1a1a;
-  border-bottom: 1px solid #2e2e2e;
+  background: rgba(15, 17, 23, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
   display: flex;
   gap: 8px;
-  height: 44px;
+  height: var(--topbar-height);
   left: 0;
-  padding: 0 20px;
+  padding: 0 16px;
   position: fixed;
   right: 0;
   top: 0;
-  z-index: 100;
+  z-index: 200;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+/* Leave clearance for macOS native traffic-light window buttons */
+.topnav--mac {
+  padding-left: 82px;
 }
 
 .topnav-brand {
-  color: #e0e0e0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  color: var(--text-primary);
   flex-shrink: 0;
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.3px;
-  margin-right: 16px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  transition: background 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.topnav-brand:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.topnav-logo {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: block;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.topnav-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
   white-space: nowrap;
+}
+
+.topnav-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--border-subtle);
+  margin: 0 4px;
+  flex-shrink: 0;
 }
 
 .topnav-tabs {
   display: flex;
+  align-items: center;
   gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
+  -webkit-app-region: no-drag;
 }
-.topnav-tabs::-webkit-scrollbar { display: none; }
+
+.topnav-tabs::-webkit-scrollbar {
+  display: none;
+}
 
 .topnav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border-radius: 6px;
-  color: #999;
-  font-size: 13px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
   font-weight: 500;
-  padding: 6px 14px;
+  padding: 6px 10px;
   text-decoration: none;
-  transition: background .15s, color .15s;
+  transition: background 0.15s ease, color 0.15s ease;
   white-space: nowrap;
+  position: relative;
 }
+
 .topnav-tab:hover {
-  background: #2a2a2a;
-  color: #d4d4d4;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
 }
+
 .topnav-tab.active {
-  background: #333;
-  color: #fff;
+  background: rgba(232, 149, 95, 0.14);
+  color: #ffd5af;
   font-weight: 600;
+}
+
+.topnav-tab.active svg {
+  color: var(--accent-warm);
+}
+
+.topnav-spacer {
+  flex: 1;
+  min-width: 12px;
+}
+
+.topnav-cmd-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+  -webkit-app-region: no-drag;
+}
+
+.topnav-cmd-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--border-default);
+  color: var(--text-primary);
+}
+
+@media (max-width: 980px) {
+  .topnav-cmd-btn span,
+  .topnav-title {
+    display: none;
+  }
 }

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { markdown } from '@codemirror/lang-markdown';
 import { html } from '@codemirror/lang-html';
@@ -6,191 +6,84 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 
-const MarkdownPreview = () => {
-  const [markdownInput, setMarkdownInput] = useState('');
-  const [htmlOutput, setHtmlOutput] = useState('');
-  const [previewMode, setPreviewMode] = useState('split');
-  const [isDarkMode, setIsDarkMode] = useState(true);
+const SAMPLE_MARKDOWN = `# Dev Toolbox — Markdown Preview
 
-  const sampleMarkdown = `# Welcome to Markdown Preview
+Write **GitHub Flavored Markdown** with live sanitized HTML rendering and export.
 
-## Features
-This tool supports **GitHub Flavored Markdown** with the following features:
+## Formatting & Code
+- **Bold**, *italic*, ~~strikethrough~~, and \`inline code\`
+- [External Link](https://example.com)
 
-### Text Formatting
-- **Bold text** using \`**bold**\`
-- *Italic text* using \`*italic*\`
-- ~~Strikethrough~~ using \`~~strikethrough~~\`
-- \`Inline code\` using backticks
-
-### Lists
-#### Unordered List:
-- Item 1
-- Item 2
-  - Nested item 2.1
-  - Nested item 2.2
-- Item 3
-
-#### Ordered List:
-1. First item
-2. Second item
-3. Third item
-
-### Links and Images
-- [External Link](https://www.example.com)
-- [Internal Link](#headers)
-
-### Code Blocks
 \`\`\`javascript
 function greet(name) {
-  console.log(\`Hello, \${name}!\`);
+  return \`Hello, \${name}!\`;
 }
-
-greet('World');
+console.log(greet('Developer'));
 \`\`\`
 
-### Tables
+## Tables & Task Lists
+
 | Feature | Status | Notes |
 |---------|--------|-------|
-| Headers | ✅ | H1-H6 supported |
-| Lists | ✅ | Ordered & unordered |
-| Code | ✅ | Inline & blocks |
-| Tables | ✅ | With alignment |
+| GFM Tables | Ready | Aligned columns |
+| Sanitization | Ready | Powered by DOMPurify |
+| HTML Export | Ready | Standalone file |
 
-### Blockquotes
-> This is a blockquote
-> 
-> It can span multiple lines
-> 
-> > And can be nested
+- [x] Real-time split view
+- [x] Word count & reading time
+- [ ] Export polished HTML
 
-### Horizontal Rule
----
+> Tip: Switch between **Split**, **Markdown**, **Preview**, and **HTML Source** modes in the toolbar above.
+`;
 
-### Task Lists
-- [x] Completed task
-- [ ] Incomplete task
-- [ ] Another task
+const MarkdownPreview = () => {
+  const [markdownInput, setMarkdownInput] = useState(SAMPLE_MARKDOWN);
+  const [previewMode, setPreviewMode] = useState('split');
+  const [isDarkMode, setIsDarkMode] = useState(true);
+  const [copiedKey, setCopiedKey] = useState('');
 
-## Mathematical Expressions
-For math expressions, you can use LaTeX syntax (if supported):
-- Inline: \`$E = mc^2$\`
-- Block: \`$$\\sum_{i=1}^{n} x_i$$\`
-
-## Emoji Support 🚀
-You can use emoji in your markdown! 😄 🎉 ⭐
-
----
-
-*Happy writing!* 📝`;
-
-  useEffect(() => {
-    convertMarkdown();
+  const htmlOutput = useMemo(() => {
+    if (!markdownInput.trim()) return '';
+    try {
+      const rawHtml = marked.parse(markdownInput, { gfm: true, breaks: true });
+      return DOMPurify.sanitize(typeof rawHtml === 'string' ? rawHtml : '');
+    } catch (err) {
+      return DOMPurify.sanitize(`<p>Error converting markdown: ${err.message}</p>`);
+    }
   }, [markdownInput]);
 
-  useEffect(() => {
-    if (!markdownInput) {
-      setMarkdownInput(sampleMarkdown);
-    }
-  }, []);
+  const stats = useMemo(() => {
+    const trimmed = markdownInput.trim();
+    const words = trimmed ? trimmed.split(/\s+/).length : 0;
+    const chars = markdownInput.length;
+    const readMin = Math.max(1, Math.ceil(words / 200));
+    return { words, chars, readMin };
+  }, [markdownInput]);
 
-  const convertMarkdown = async () => {
-    try {
-      if (!markdownInput.trim()) {
-        setHtmlOutput('');
-        return;
-      }
-
-      // Configure marked options
-      marked.setOptions({
-        gfm: true,
-        breaks: true,
-        highlight: function(code, lang) {
-          return code; // Basic highlighting, could be enhanced with a syntax highlighter
-        }
-      });
-
-      const rawHtml = marked(markdownInput);
-      const cleanHtml = DOMPurify.sanitize(rawHtml);
-      setHtmlOutput(cleanHtml);
-    } catch (error) {
-      setHtmlOutput(`<div style="color: red;">Error converting markdown: ${error.message}</div>`);
-    }
-  };
-
-  const clearAll = () => {
-    setMarkdownInput('');
-    setHtmlOutput('');
-  };
-
-  const copyMarkdown = () => {
-    navigator.clipboard.writeText(markdownInput);
-  };
-
-  const copyHtml = () => {
-    navigator.clipboard.writeText(htmlOutput);
+  const triggerCopy = (text, key) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(''), 1800);
   };
 
   const exportHtml = () => {
     const fullHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Markdown Export</title>
-    <style>
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif;
-            max-width: 800px;
-            margin: 0 auto;
-            padding: 20px;
-            line-height: 1.6;
-            color: #333;
-        }
-        pre {
-            background: #f4f4f4;
-            border: 1px solid #ddd;
-            border-left: 3px solid #f36d33;
-            color: #666;
-            page-break-inside: avoid;
-            font-family: monospace;
-            font-size: 15px;
-            line-height: 1.6;
-            margin-bottom: 1.6em;
-            max-width: 100%;
-            overflow: auto;
-            padding: 1em 1.5em;
-            display: block;
-            word-wrap: break-word;
-        }
-        code {
-            background: #f4f4f4;
-            padding: 2px 4px;
-            border-radius: 3px;
-            font-family: monospace;
-        }
-        table {
-            border-collapse: collapse;
-            width: 100%;
-            margin-bottom: 1em;
-        }
-        table, th, td {
-            border: 1px solid #ddd;
-        }
-        th, td {
-            padding: 8px 12px;
-            text-align: left;
-        }
-        th {
-            background-color: #f2f2f2;
-        }
-        blockquote {
-            border-left: 4px solid #ddd;
-            margin: 0;
-            padding-left: 16px;
-            color: #666;
-        }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Markdown Export</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 820px; margin: 0 auto; padding: 32px 20px; line-height: 1.7; color: #1f2937; }
+    pre { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; overflow-x: auto; }
+    code { background: #f1f5f9; padding: 2px 6px; border-radius: 4px; font-family: Menlo, Monaco, monospace; font-size: 0.9em; }
+    pre code { background: transparent; padding: 0; }
+    table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+    th, td { border: 1px solid #e2e8f0; padding: 8px 12px; text-align: left; }
+    th { background: #f8fafc; }
+    blockquote { border-left: 3px solid #e8955f; margin: 16px 0; padding: 4px 16px; color: #475569; }
+  </style>
 </head>
 <body>
 ${htmlOutput}
@@ -208,44 +101,22 @@ ${htmlOutput}
     URL.revokeObjectURL(url);
   };
 
-  const previewStyle = {
-    padding: '20px',
-    backgroundColor: isDarkMode ? '#1e1e1e' : 'white',
-    color: isDarkMode ? '#d4d4d4' : '#333',
-    border: '1px solid #ddd',
-    borderRadius: '4px',
-    height: '500px',
-    overflow: 'auto',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", sans-serif',
-    lineHeight: '1.6'
-  };
+  const previewClass = `md-preview ${isDarkMode ? 'md-preview--dark' : 'md-preview--light'}`;
 
   return (
     <div className="tool-container">
       <div className="tool-header">
-        <h1 className="tool-title">Markdown Preview</h1>
-        <p className="tool-description">
-          Write Markdown and see a live HTML preview with GitHub Flavored Markdown support.
-        </p>
-      </div>
-
-      <div className="tool-section">
-        <div className="d-flex justify-content-between align-items-center mb-2">
-          <div className="d-flex gap-2 align-items-center">
-            <label className="form-label mb-0">View:</label>
-            <select 
-              className="form-control" 
-              style={{ width: 'auto' }}
-              value={previewMode}
-              onChange={(e) => setPreviewMode(e.target.value)}
-            >
-              <option value="split">Split View</option>
-              <option value="markdown">Markdown Only</option>
-              <option value="preview">Preview Only</option>
-              <option value="html">HTML Source</option>
-            </select>
-          </div>
-          <label className="d-flex align-items-center gap-2">
+        <div className="tool-header-info">
+          <h1 className="tool-title">Markdown Preview</h1>
+          <p className="tool-description">
+            Write GitHub Flavored Markdown with real-time sanitized preview and HTML export.
+          </p>
+        </div>
+        <div className="tool-header-actions">
+          <span className="badge-pill">
+            {stats.words} words · {stats.chars} chars · ~{stats.readMin} min read
+          </span>
+          <label className="toggle-label">
             <input
               type="checkbox"
               checked={isDarkMode}
@@ -254,22 +125,53 @@ ${htmlOutput}
             Dark Mode
           </label>
         </div>
-        
-        <div className="d-flex gap-2 mb-3">
-          <button className="btn btn-primary" onClick={() => setMarkdownInput(sampleMarkdown)}>
-            📄 Load Sample
+      </div>
+
+      <div className="tool-toolbar">
+        <div className="tool-toolbar-group">
+          <div className="segmented" role="tablist">
+            {[
+              { id: 'split', label: 'Split View' },
+              { id: 'markdown', label: 'Markdown' },
+              { id: 'preview', label: 'Preview' },
+              { id: 'html', label: 'HTML Source' },
+            ].map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                className={`segmented-btn ${previewMode === mode.id ? 'active' : ''}`}
+                onClick={() => setPreviewMode(mode.id)}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="tool-toolbar-group">
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => setMarkdownInput(SAMPLE_MARKDOWN)}
+          >
+            Load Sample
           </button>
-          <button className="btn btn-danger" onClick={clearAll}>
-            🗑️ Clear All
+          <button
+            className={`btn btn-secondary btn-sm ${copiedKey === 'md' ? 'btn-copied' : ''}`}
+            onClick={() => triggerCopy(markdownInput, 'md')}
+          >
+            {copiedKey === 'md' ? '✓ Copied MD' : 'Copy Markdown'}
           </button>
-          <button className="btn btn-secondary" onClick={copyMarkdown}>
-            📋 Copy Markdown
+          <button
+            className={`btn btn-secondary btn-sm ${copiedKey === 'html' ? 'btn-copied' : ''}`}
+            onClick={() => triggerCopy(htmlOutput, 'html')}
+          >
+            {copiedKey === 'html' ? '✓ Copied HTML' : 'Copy HTML'}
           </button>
-          <button className="btn btn-secondary" onClick={copyHtml}>
-            📋 Copy HTML
+          <button className="btn btn-success btn-sm" onClick={exportHtml}>
+            Export HTML
           </button>
-          <button className="btn btn-success" onClick={exportHtml}>
-            💾 Export HTML
+          <button className="btn btn-danger btn-sm" onClick={() => setMarkdownInput('')}>
+            Clear
           </button>
         </div>
       </div>
@@ -277,11 +179,13 @@ ${htmlOutput}
       {previewMode === 'split' && (
         <div className="split-layout">
           <div className="split-panel">
-            <div className="split-panel-header">Markdown Input</div>
+            <div className="split-panel-header">
+              <span>Markdown Input</span>
+            </div>
             <div className="split-panel-content">
               <CodeMirror
                 value={markdownInput}
-                height="500px"
+                height="520px"
                 extensions={[markdown()]}
                 onChange={(value) => setMarkdownInput(value)}
                 theme={isDarkMode ? oneDark : undefined}
@@ -291,10 +195,12 @@ ${htmlOutput}
           </div>
 
           <div className="split-panel">
-            <div className="split-panel-header">HTML Preview</div>
+            <div className="split-panel-header">
+              <span>HTML Preview</span>
+            </div>
             <div className="split-panel-content">
-              <div 
-                style={previewStyle}
+              <div
+                className={previewClass}
                 dangerouslySetInnerHTML={{ __html: htmlOutput }}
               />
             </div>
@@ -303,8 +209,10 @@ ${htmlOutput}
       )}
 
       {previewMode === 'markdown' && (
-        <div className="tool-section">
-          <div className="split-panel-header">Markdown Input</div>
+        <div className="split-panel">
+          <div className="split-panel-header">
+            <span>Markdown Input</span>
+          </div>
           <div className="split-panel-content">
             <CodeMirror
               value={markdownInput}
@@ -319,11 +227,14 @@ ${htmlOutput}
       )}
 
       {previewMode === 'preview' && (
-        <div className="tool-section">
-          <div className="split-panel-header">HTML Preview</div>
+        <div className="split-panel">
+          <div className="split-panel-header">
+            <span>HTML Preview</span>
+          </div>
           <div className="split-panel-content">
-            <div 
-              style={{ ...previewStyle, height: '600px' }}
+            <div
+              className={previewClass}
+              style={{ height: '600px' }}
               dangerouslySetInnerHTML={{ __html: htmlOutput }}
             />
           </div>
@@ -331,8 +242,10 @@ ${htmlOutput}
       )}
 
       {previewMode === 'html' && (
-        <div className="tool-section">
-          <div className="split-panel-header">Generated HTML Source</div>
+        <div className="split-panel">
+          <div className="split-panel-header">
+            <span>Sanitized HTML Source</span>
+          </div>
           <div className="split-panel-content">
             <CodeMirror
               value={htmlOutput}
@@ -345,42 +258,8 @@ ${htmlOutput}
           </div>
         </div>
       )}
-
-      <div className="tool-section">
-        <h3 className="section-title">Markdown Cheat Sheet</h3>
-        <div className="card">
-          <div className="card-body">
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
-              <div>
-                <h4>Headers</h4>
-                <code># H1<br/># H2<br/>### H3</code>
-              </div>
-              <div>
-                <h4>Emphasis</h4>
-                <code>**bold**<br/>*italic*<br/>~~strikethrough~~</code>
-              </div>
-              <div>
-                <h4>Lists</h4>
-                <code>- Item 1<br/>- Item 2<br/><br/>1. Item 1<br/>2. Item 2</code>
-              </div>
-              <div>
-                <h4>Links & Images</h4>
-                <code>[Link](url)<br/>![Image](url)</code>
-              </div>
-              <div>
-                <h4>Code</h4>
-                <code>`inline code`<br/>```<br/>code block<br/>```</code>
-              </div>
-              <div>
-                <h4>Tables</h4>
-                <code>| Col1 | Col2 |<br/>|------|------|<br/>| Data | Data |</code>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 };
 
-export default MarkdownPreview; 
+export default MarkdownPreview;

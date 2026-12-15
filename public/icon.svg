@@ -1,0 +1,100 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Background: deep workshop teal-navy, not the generic near-black -->
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F2A2E"/>
+      <stop offset="55%" stop-color="#123642"/>
+      <stop offset="100%" stop-color="#173B4A"/>
+    </linearGradient>
+
+    <!-- Toolbox body: warm copper/amber, like real tool-case metal -->
+    <linearGradient id="boxBody" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F0A868"/>
+      <stop offset="100%" stop-color="#C97A3B"/>
+    </linearGradient>
+
+    <linearGradient id="boxLid" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFC694"/>
+      <stop offset="100%" stop-color="#E8955F"/>
+    </linearGradient>
+
+    <linearGradient id="handle" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFE6C2"/>
+      <stop offset="100%" stop-color="#FFD199"/>
+    </linearGradient>
+
+    <radialGradient id="glow" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#2D6E75" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#2D6E75" stop-opacity="0"/>
+    </radialGradient>
+
+    <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#04141A" flood-opacity="0.45"/>
+    </filter>
+  </defs>
+
+  <!-- App-icon squircle background -->
+  <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1024" height="1024" rx="224" ry="224" fill="url(#glow)"/>
+
+  <!-- Toolbox group -->
+  <g filter="url(#softShadow)">
+
+    <!-- Handle, shaped like angle brackets < > meeting as a carry-handle: the signature element -->
+    <path d="M 372 300
+             C 330 300 300 335 300 375
+             L 300 430
+             L 356 430
+             L 356 380
+             C 356 362 368 350 388 350
+             L 430 350
+             L 462 300
+             Z"
+          fill="url(#handle)"/>
+    <path d="M 652 300
+             C 694 300 724 335 724 375
+             L 724 430
+             L 668 430
+             L 668 380
+             C 668 362 656 350 636 350
+             L 594 350
+             L 562 300
+             Z"
+          fill="url(#handle)"/>
+
+    <!-- Bracket notches cut into the handle uprights, echoing </> -->
+    <path d="M 430 350 L 402 388 L 430 426" fill="none" stroke="#0F2A2E" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M 594 350 L 622 388 L 594 426" fill="none" stroke="#0F2A2E" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Toolbox lid -->
+    <path d="M 232 430
+             L 792 430
+             L 792 486
+             L 232 486
+             Z" fill="url(#boxLid)"/>
+
+    <!-- Toolbox lid front bevel -->
+    <rect x="232" y="486" width="560" height="30" fill="#D68752"/>
+
+    <!-- Toolbox main body -->
+    <rect x="200" y="516" width="624" height="290" rx="36" fill="url(#boxBody)"/>
+
+    <!-- Latch plate -->
+    <rect x="472" y="486" width="80" height="64" rx="14" fill="#8A4A22"/>
+    <circle cx="512" cy="518" r="11" fill="#FFE6C2"/>
+
+    <!-- Panel line detail on the body -->
+    <rect x="236" y="586" width="552" height="10" rx="5" fill="#A85F2E" opacity="0.55"/>
+
+    <!-- Status LED: small spark of life, terminal-cursor green -->
+    <rect x="270" y="700" width="46" height="46" rx="10" fill="#0F2A2E" opacity="0.35"/>
+    <rect x="278" y="708" width="30" height="30" rx="7" fill="#6EE7B7"/>
+
+    <!-- Rivets -->
+    <circle cx="240" cy="556" r="9" fill="#8A4A22" opacity="0.7"/>
+    <circle cx="784" cy="556" r="9" fill="#8A4A22" opacity="0.7"/>
+    <circle cx="240" cy="770" r="9" fill="#8A4A22" opacity="0.7"/>
+    <circle cx="784" cy="770" r="9" fill="#8A4A22" opacity="0.7"/>
+
+  </g>
+</svg>

@@ -3,6 +3,7 @@ import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
 import axios from 'axios';
+import { repairJson } from '../utils/jsonRepair';
 import './ApiTester.css';
 
 /* ── common HTTP headers for autocomplete ────────────── */
@@ -42,17 +43,12 @@ const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d;
 const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
 const tryFixJson = (s) => {
-  s = s.trim()
-    .replace(/\/\/[^\n]*/g, '')
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/,(\s*[}\]])/g, '$1')
-    .replace(/'/g, '"')
-    .replace(/([{,]\s*)([a-zA-Z_$][a-zA-Z0-9_$]*)(\s*:)/g, '$1"$2"$3');
-  return s;
+  const res = repairJson(s);
+  return res.ok ? JSON.stringify(res.parsed, null, 2) : s;
 };
 const beautifyJson = (r) => {
-  try { return JSON.stringify(JSON.parse(r), null, 2); }
-  catch { try { return JSON.stringify(JSON.parse(tryFixJson(r)), null, 2); } catch { return r; } }
+  const res = repairJson(r);
+  return res.ok ? JSON.stringify(res.parsed, null, 2) : r;
 };
 const validateJson = (r) => {
   if (!r.trim()) return null;
@@ -74,6 +70,8 @@ const newTab = (overrides = {}) => ({
   headers: DEFAULT_HEADERS(),
   bodyType: 'none',
   bodyRaw: '',
+  bodyForm: [{ key: '', value: '', enabled: true }],
+  rawLang: 'JSON',
   authType: 'none',
   bearerToken: '',
   basicUser: '',
@@ -104,6 +102,8 @@ export default function ApiTester() {
   /* UI */
   const [methodOpen, setMethodOpen] = useState(false);
   const [copiedCurl, setCopiedCurl] = useState(false);
+  const [copiedResp, setCopiedResp] = useState(false);
+  const [toast, setToast] = useState('');
   const [history, setHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
@@ -138,6 +138,41 @@ export default function ApiTester() {
   const dragStartY = useRef(0);
   const dragStartH = useRef(0);
   const mainRef = useRef(null);
+
+  /* resizable sidebar */
+  const [sidebarWidth, setSidebarWidth] = useState(() => {
+    const saved = localStorage.getItem('api-sidebar-width');
+    return saved ? parseInt(saved, 10) : 260;
+  });
+  const isSbDragging = useRef(false);
+  const sbDragStartX = useRef(0);
+  const sbDragStartW = useRef(0);
+
+  const onSbResizerMouseDown = (e) => {
+    e.preventDefault();
+    isSbDragging.current = true;
+    sbDragStartX.current = e.clientX;
+    sbDragStartW.current = sidebarWidth;
+    let latestW = sidebarWidth;
+    const onMove = (ev) => {
+      if (!isSbDragging.current) return;
+      const delta = ev.clientX - sbDragStartX.current;
+      latestW = Math.max(180, Math.min(500, sbDragStartW.current + delta));
+      setSidebarWidth(latestW);
+    };
+    const onUp = () => {
+      isSbDragging.current = false;
+      localStorage.setItem('api-sidebar-width', String(latestW));
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    document.body.style.cursor = 'ew-resize';
+    document.body.style.userSelect = 'none';
+  };
 
   const onResizerMouseDown = (e) => {
     e.preventDefault();
@@ -393,14 +428,31 @@ export default function ApiTester() {
     // Body
     let bodyType = 'none';
     let bodyRaw = '';
+    let bodyForm = [{ key: '', value: '', enabled: true }];
     if (req.body) {
       if (req.body.mode === 'raw') {
         bodyType = 'raw';
         bodyRaw = req.body.raw || '';
       } else if (req.body.mode === 'formdata') {
         bodyType = 'form-data';
+        bodyForm = [
+          ...(req.body.formdata || []).map((f) => ({
+            key: f.key || '',
+            value: f.value || '',
+            enabled: !f.disabled,
+          })),
+          { key: '', value: '', enabled: true },
+        ];
       } else if (req.body.mode === 'urlencoded') {
         bodyType = 'x-www-form-urlencoded';
+        bodyForm = [
+          ...(req.body.urlencoded || []).map((f) => ({
+            key: f.key || '',
+            value: f.value || '',
+            enabled: !f.disabled,
+          })),
+          { key: '', value: '', enabled: true },
+        ];
       }
     }
 
@@ -432,6 +484,7 @@ export default function ApiTester() {
       params,
       bodyType,
       bodyRaw,
+      bodyForm,
       authType,
       bearerToken,
       basicUser,
@@ -665,7 +718,8 @@ export default function ApiTester() {
   const copySnippet = () => {
     navigator.clipboard.writeText(generateSnippet(codeLang));
     setCopiedCurl(true);
-    setTimeout(() => setCopiedCurl(false), 2500);
+    setToast(`${codeLang} snippet copied to clipboard`);
+    setTimeout(() => { setCopiedCurl(false); setToast(''); }, 2500);
   };
 
   /* ── make request ───────────────────────────────────── */
@@ -679,9 +733,27 @@ export default function ApiTester() {
     try {
       const finalUrl = buildUrl(tab);
       const h = buildHeaders(tab);
+      const allowsBody = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(tab.method);
       let bodyData;
-      if (['POST', 'PUT', 'PATCH'].includes(tab.method) && tab.bodyRaw) {
+
+      if (allowsBody && tab.bodyType === 'raw' && tab.bodyRaw) {
         bodyData = interpolate(tab.bodyRaw);
+      } else if (allowsBody && tab.bodyType === 'x-www-form-urlencoded') {
+        const activeRows = (tab.bodyForm || []).filter(r => r.enabled && r.key);
+        const usp = new URLSearchParams();
+        activeRows.forEach(r => usp.append(interpolate(r.key), interpolate(r.value)));
+        bodyData = usp.toString();
+        const hasCt = Object.keys(h).some(k => k.toLowerCase() === 'content-type');
+        if (!hasCt) h['Content-Type'] = 'application/x-www-form-urlencoded';
+      } else if (allowsBody && tab.bodyType === 'form-data') {
+        const activeRows = (tab.bodyForm || []).filter(r => r.enabled && r.key);
+        const boundary = `----DevToolboxBoundary${Date.now().toString(16)}`;
+        bodyData = activeRows
+          .map(r => `--${boundary}\r\nContent-Disposition: form-data; name="${interpolate(r.key)}"\r\n\r\n${interpolate(r.value)}\r\n`)
+          .join('') + `--${boundary}--\r\n`;
+        // Override Content-Type for multipart boundary
+        Object.keys(h).forEach(k => { if (k.toLowerCase() === 'content-type') delete h[k]; });
+        h['Content-Type'] = `multipart/form-data; boundary=${boundary}`;
       }
 
       // Use Electron IPC proxy to bypass CORS, fall back to axios for browser dev
@@ -760,7 +832,7 @@ export default function ApiTester() {
 
   const doSave = () => {
     if (!saveReqName.trim() || !saveToColId) return;
-    const snap = { method: at.method, url: at.url, params: at.params, headers: at.headers, bodyType: at.bodyType, bodyRaw: at.bodyRaw, authType: at.authType, bearerToken: at.bearerToken, basicUser: at.basicUser, basicPass: at.basicPass };
+    const snap = { method: at.method, url: at.url, params: at.params, headers: at.headers, bodyType: at.bodyType, bodyRaw: at.bodyRaw, bodyForm: at.bodyForm || [{ key: '', value: '', enabled: true }], rawLang: at.rawLang || 'JSON', authType: at.authType, bearerToken: at.bearerToken, basicUser: at.basicUser, basicPass: at.basicPass };
     setCollections(prev => prev.map(col => {
       if (col.id !== saveToColId) return col;
       const existing = at.requestId ? col.requests.find(r => r.id === at.requestId) : null;
@@ -841,9 +913,9 @@ export default function ApiTester() {
           if (req.bodyType === 'raw') {
             item.request.body = { mode: 'raw', raw: req.bodyRaw || '', options: { raw: { language: (req.rawLang || 'json').toLowerCase() } } };
           } else if (req.bodyType === 'form-data') {
-            item.request.body = { mode: 'formdata', formdata: (req.params || []).filter(p => p.key).map(p => ({ key: p.key, value: p.value, type: 'text' })) };
+            item.request.body = { mode: 'formdata', formdata: (req.bodyForm || []).filter(p => p.key).map(p => ({ key: p.key, value: p.value, type: 'text' })) };
           } else if (req.bodyType === 'x-www-form-urlencoded') {
-            item.request.body = { mode: 'urlencoded', urlencoded: (req.params || []).filter(p => p.key).map(p => ({ key: p.key, value: p.value, type: 'text' })) };
+            item.request.body = { mode: 'urlencoded', urlencoded: (req.bodyForm || []).filter(p => p.key).map(p => ({ key: p.key, value: p.value, type: 'text' })) };
           }
         }
 
@@ -885,9 +957,41 @@ export default function ApiTester() {
   };
 
   /* ── kv helpers ─────────────────────────────────────── */
-  const addRow = (field) => upd({ [field]: [...at[field], { key: '', value: '', enabled: true }] });
-  const updateRow = (field, idx, key, val) => upd({ [field]: at[field].map((r, i) => i === idx ? { ...r, [key]: val } : r) });
-  const removeRow = (field, idx) => upd({ [field]: at[field].filter((_, i) => i !== idx) });
+  const getRows = (field) => at[field] || [{ key: '', value: '', enabled: true }];
+  const addRow = (field) => upd({ [field]: [...getRows(field), { key: '', value: '', enabled: true }] });
+  const updateRow = (field, idx, key, val) => upd({ [field]: getRows(field).map((r, i) => i === idx ? { ...r, [key]: val } : r) });
+  const removeRow = (field, idx) => upd({ [field]: getRows(field).filter((_, i) => i !== idx) });
+
+  /* ── keyboard shortcuts (Cmd/Ctrl+Enter, Cmd/Ctrl+S, Cmd/Ctrl+T) ── */
+  const shortcutRef = useRef({});
+  shortcutRef.current = { makeRequest, openSaveModal, addTab, activeId };
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        shortcutRef.current.makeRequest(shortcutRef.current.activeId);
+      } else if (e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        shortcutRef.current.openSaveModal();
+      } else if (e.key.toLowerCase() === 't') {
+        e.preventDefault();
+        shortcutRef.current.addTab();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    if (window.electronAPI?.onMenuNew) {
+      window.electronAPI.onMenuNew(() => shortcutRef.current.addTab());
+    }
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (window.electronAPI?.removeAllListeners) {
+        window.electronAPI.removeAllListeners('menu-new');
+      }
+    };
+  }, []);
 
   /* ── misc ───────────────────────────────────────────── */
   const getStatusClass = (s) => {
@@ -904,7 +1008,13 @@ export default function ApiTester() {
 
   // breadcrumb
   const parentCol = at.collectionId ? collections.find(c => c.id === at.collectionId) : null;
-  const jsonError = at.reqTab === 'body' && at.bodyType === 'json' ? validateJson(at.bodyRaw) : null;
+  const jsonError =
+    at.reqTab === 'body' && at.bodyType === 'raw' && (at.rawLang || 'JSON') === 'JSON'
+      ? validateJson(at.bodyRaw)
+      : null;
+  const responseCookies = at.response?.headers?.['set-cookie']
+    ? String(at.response.headers['set-cookie']).split(/,(?=\s*[^;=]+=)/)
+    : [];
 
   /* ══════════════════════════════════════════════════════
      RENDER
@@ -913,7 +1023,7 @@ export default function ApiTester() {
     <div className="apt">
 
       {/* ═══ COLLECTIONS PANEL ═══ */}
-      <aside className="apt-sidebar">
+      <aside className="apt-sidebar" style={{ width: sidebarWidth, minWidth: sidebarWidth }}>
         <div className="apt-sb-head">
           <span>Collections</span>
           <button className="apt-sb-add" onClick={() => setShowNewColModal(true)} title="New Collection">+</button>
@@ -939,7 +1049,7 @@ export default function ApiTester() {
             <div key={col.id} className="apt-col">
               {/* Collection header row */}
               <div className="apt-col-row" onClick={() => setExpandedCols(p => ({ ...p, [col.id]: !p[col.id] }))}>
-                <span className="apt-col-arrow">{expandedCols[col.id] ? '▾' : '▸'}</span>
+                <span className={`apt-col-arrow ${expandedCols[col.id] ? 'apt-col-arrow--open' : ''}`}>›</span>
 
                 {/* Inline rename input or name */}
                 {renamingCol?.id === col.id ? (
@@ -982,7 +1092,7 @@ export default function ApiTester() {
                   {colMenuOpen === col.id && (
                     <div className="apt-col-menu">
                       <button onClick={e => { e.stopPropagation(); setRenamingCol({ id: col.id, name: col.name }); setColMenuOpen(null); }}>✏ Rename</button>
-                      <button onClick={e => { e.stopPropagation(); exportCollection(col); }}>⬇ Export (Postman JSON)</button>
+                      <button onClick={e => { e.stopPropagation(); exportCollection(col); }}>⬇ Export Collection (JSON)</button>
                       <div className="apt-col-menu-divider" />
                       <button className="apt-col-menu-danger" onClick={e => { e.stopPropagation(); setCollections(p => p.filter(c => c.id !== col.id)); setColMenuOpen(null); }}>✕ Delete collection</button>
                     </div>
@@ -1011,6 +1121,9 @@ export default function ApiTester() {
           ))}
         </div>
       </aside>
+
+      {/* sidebar resize handle */}
+      <div className="apt-sb-resizer" onMouseDown={onSbResizerMouseDown} />
 
       {/* ═══ MAIN ═══ */}
       <div className="apt-main" ref={mainRef}>
@@ -1107,6 +1220,19 @@ export default function ApiTester() {
               placeholder="Enter URL or paste cURL  ·  use {{VARIABLE}} for env vars"
               value={at.url}
               onChange={e => upd({ url: e.target.value, name: e.target.value ? (e.target.value.split('/').pop().split('?')[0] || at.name) : at.name })}
+              onPaste={e => {
+                const pasted = e.clipboardData?.getData('text')?.trim() || '';
+                if (/^curl\s+/i.test(pasted)) {
+                  e.preventDefault();
+                  const parsed = parseCurlCommand(pasted);
+                  const parsedName = parsed.url
+                    ? (parsed.url.split('/').filter(Boolean).pop() || at.name)
+                    : at.name;
+                  upd({ ...parsed, name: parsedName });
+                  setToast('Imported cURL command');
+                  setTimeout(() => setToast(''), 2500);
+                }
+              }}
               onKeyDown={e => e.key === 'Enter' && makeRequest()}
             />
             {hasVars && <div className="apt-url-resolved">→ {resolvedUrl}</div>}
@@ -1134,7 +1260,15 @@ export default function ApiTester() {
               })}
             </div>
             <div className="apt-req-tabs-right">
-              <button className="apt-rtab apt-rtab--dim">Cookies</button>
+              <button
+                className={`apt-rtab ${at.reqTab === 'cookies' ? 'active' : 'apt-rtab--dim'}`}
+                onClick={() => upd({ reqTab: 'cookies' })}
+              >
+                Cookies
+                {responseCookies.length > 0 && (
+                  <span className="apt-rtab-badge">{responseCookies.length}</span>
+                )}
+              </button>
             </div>
           </div>
 
@@ -1209,6 +1343,15 @@ export default function ApiTester() {
                   {at.bodyType === 'raw' && (
                     <div className="apt-body-btns">
                       <button className="apt-body-btn" onClick={() => upd({ bodyRaw: beautifyJson(at.bodyRaw) })}>Beautify</button>
+                      <button
+                        className="apt-body-btn"
+                        onClick={() => {
+                          navigator.clipboard.writeText(at.bodyRaw);
+                          setToast('Request body copied to clipboard');
+                          setTimeout(() => setToast(''), 2500);
+                        }}
+                        title="Copy request body"
+                      >⎘ Copy</button>
                       {jsonError && <button className="apt-body-btn apt-body-btn--fix" onClick={() => upd({ bodyRaw: tryFixJson(at.bodyRaw) })}>Auto-fix</button>}
                     </div>
                   )}
@@ -1236,15 +1379,35 @@ export default function ApiTester() {
                 )}
                 {(at.bodyType === 'form-data' || at.bodyType === 'x-www-form-urlencoded') && (
                   <KVTable
-                    rows={at.params}
-                    onAdd={() => addRow('params')}
-                    onUpdate={(i, f, v) => updateRow('params', i, f, v)}
-                    onRemove={i => removeRow('params', i)}
-                    kPlaceholder="key" vPlaceholder="value"
+                    rows={at.bodyForm || [{ key: '', value: '', enabled: true }]}
+                    onAdd={() => addRow('bodyForm')}
+                    onUpdate={(i, f, v) => updateRow('bodyForm', i, f, v)}
+                    onRemove={i => removeRow('bodyForm', i)}
+                    kPlaceholder="field key" vPlaceholder="value"
                   />
                 )}
                 {(at.bodyType === 'binary' || at.bodyType === 'GraphQL') && (
                   <div className="apt-body-none">{at.bodyType === 'binary' ? 'Select a file to upload' : 'GraphQL support coming soon'}</div>
+                )}
+              </div>
+            )}
+
+            {/* Cookies */}
+            {at.reqTab === 'cookies' && (
+              <div className="apt-auth">
+                {responseCookies.length === 0 ? (
+                  <p className="apt-hint">
+                    No cookies received yet. Send a request that returns a <code>Set-Cookie</code> header, or add a <code>Cookie</code> header in the Headers tab.
+                  </p>
+                ) : (
+                  <div className="apt-resp-hdrs">
+                    {responseCookies.map((cookie, idx) => (
+                      <div key={idx} className="apt-resp-hdr-row">
+                        <span className="apt-hdr-k">Cookie #{idx + 1}</span>
+                        <span className="apt-hdr-v">{cookie.trim()}</span>
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
@@ -1270,7 +1433,15 @@ export default function ApiTester() {
                   <span className={`apt-status ${getStatusClass(at.response.status)}`}>{at.response.status} {at.response.statusText}</span>
                   <span className="apt-pill">{at.response.time} ms</span>
                   <span className="apt-pill">{fmtSize(at.response.size)}</span>
-                  <button className="apt-copy-btn" onClick={() => navigator.clipboard.writeText(at.response.bodyStr)}>Copy</button>
+                  <button
+                    className={`apt-copy-btn ${copiedResp ? 'apt-copy-btn--ok' : ''}`}
+                    onClick={() => {
+                      navigator.clipboard.writeText(at.response.bodyStr);
+                      setCopiedResp(true);
+                      setToast('Response copied to clipboard');
+                      setTimeout(() => { setCopiedResp(false); setToast(''); }, 2500);
+                    }}
+                  >{copiedResp ? '✓ Copied' : 'Copy'}</button>
                 </div>
               )}
               {at.response?.error && <span className={`apt-status sc-err`}>{at.response.status} {at.response.statusText}</span>}
@@ -1531,6 +1702,14 @@ export default function ApiTester() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {/* ═══ TOAST ═══ */}
+      {toast && (
+        <div className="apt-toast">
+          <span className="apt-toast-icon">✓</span>
+          {toast}
+        </div>
       )}
     </div>
   );

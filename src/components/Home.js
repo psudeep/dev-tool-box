@@ -1,84 +1,174 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ToolIcon } from './Sidebar';
 import './Home.css';
 
+const TOOLS = [
+  {
+    path: '/json-formatter',
+    name: 'JSON Formatter',
+    shortcut: '1',
+    accent: '#60a5fa',
+    description: 'Format, minify, sort keys, and validate JSON with live size and error diagnostics.',
+    features: ['Format & Minify', 'Sort Keys', 'Custom Indent', 'Live Validation'],
+  },
+  {
+    path: '/decoder',
+    name: 'Base64 / JWT Decoder',
+    shortcut: '2',
+    accent: '#a78bfa',
+    description: 'UTF-8 safe Base64 encode/decode and JWT token inspection with expiration status.',
+    features: ['UTF-8 Base64', 'JWT Header & Payload', 'Expiry Check', 'Auto-Detect'],
+  },
+  {
+    path: '/curl-converter',
+    name: 'cURL Converter',
+    shortcut: '3',
+    accent: '#34d399',
+    description: 'Parse complex cURL commands into clean Fetch, Axios, XHR, or Python code.',
+    features: ['Fetch & Axios', 'Python & XHR', 'Multiline cURL', 'Auth & Headers'],
+  },
+  {
+    path: '/regex-tester',
+    name: 'Regex Tester',
+    shortcut: '4',
+    accent: '#f59e0b',
+    description: 'Test regular expressions live with highlighted matches and capture group inspection.',
+    features: ['Live Highlights', 'Named Groups', 'All 6 Flags', 'Common Presets'],
+  },
+  {
+    path: '/color-picker',
+    name: 'Color Picker',
+    shortcut: '5',
+    accent: '#f472b6',
+    description: 'Pick and convert HEX, RGB, and HSL colors with live WCAG contrast ratio checks.',
+    features: ['HEX / RGB / HSL', 'WCAG AA & AAA', 'Color Palette', '1-Click Copy'],
+  },
+  {
+    path: '/markdown-preview',
+    name: 'Markdown Preview',
+    shortcut: '6',
+    accent: '#38bdf8',
+    description: 'Write GitHub Flavored Markdown with real-time sanitized preview and HTML export.',
+    features: ['GFM Support', '4 View Modes', 'Word Stats', 'HTML Export'],
+  },
+  {
+    path: '/api-tester',
+    name: 'API Tester',
+    shortcut: '7',
+    accent: '#e8955f',
+    description: 'CORS-free desktop REST client with collections, environments, Postman import, and snippets.',
+    features: ['Collections & Envs', 'Postman v2.1', 'cURL Paste', '7-Lang Snippets'],
+  },
+  {
+    path: '/notes',
+    name: 'Notes',
+    shortcut: '8',
+    accent: '#fbbf24',
+    description: 'Rich developer notes workspace with sidebar list, checklists, code blocks, quotes, and typography controls.',
+    features: ['Rich Formatting', 'Checklists', 'Code & Quotes', 'Fonts & Headers'],
+  },
+];
+
 const Home = () => {
-  const tools = [
-    {
-      path: '/json-formatter',
-      name: 'JSON Formatter',
-      icon: '📄',
-      description: 'Format, validate, and beautify JSON data with syntax highlighting and error detection.',
-      features: ['Syntax validation', 'Pretty formatting', 'Minification', 'Error highlighting']
-    },
-    {
-      path: '/decoder',
-      name: 'Base64/JWT Decoder',
-      icon: '🔓',
-      description: 'Decode Base64 strings and JWT tokens to view their contents.',
-      features: ['Base64 encode/decode', 'JWT token parsing', 'Header inspection', 'Payload viewing']
-    },
-    {
-      path: '/curl-converter',
-      name: 'cURL Converter',
-      icon: '🔄',
-      description: 'Convert cURL commands to JavaScript fetch, Axios, and other code formats.',
-      features: ['Multiple output formats', 'Header preservation', 'Method detection', 'Data handling']
-    },
-    {
-      path: '/regex-tester',
-      name: 'Regex Tester',
-      icon: '🔍',
-      description: 'Test regular expressions against sample text with match highlighting.',
-      features: ['Live matching', 'Group capture', 'Flag support', 'Match highlighting']
-    },
-    {
-      path: '/color-picker',
-      name: 'Color Picker',
-      icon: '🎨',
-      description: 'Pick colors and convert between different color formats (HEX, RGB, HSL).',
-      features: ['Visual color picker', 'Format conversion', 'Color palette', 'Copy to clipboard']
-    },
-    {
-      path: '/markdown-preview',
-      name: 'Markdown Preview',
-      icon: '📝',
-      description: 'Write Markdown and see a live HTML preview with syntax highlighting.',
-      features: ['Live preview', 'Syntax highlighting', 'Export HTML', 'GitHub flavored']
-    },
-    {
-      path: '/api-tester',
-      name: 'API Tester',
-      icon: '🌐',
-      description: 'Test REST APIs with custom headers, methods, and request bodies.',
-      features: ['Multiple HTTP methods', 'Custom headers', 'Request history', 'Response formatting']
+  const [filter, setFilter] = useState('');
+  const navigate = useNavigate();
+  const isMac =
+    typeof window !== 'undefined' && window.electronAPI?.platform === 'darwin';
+  const modKey = isMac ? '⌘' : 'Ctrl+';
+  const iconSrc = `${process.env.PUBLIC_URL || ''}/icon.png`;
+
+  const visibleTools = TOOLS.filter((t) => {
+    const q = filter.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      t.name.toLowerCase().includes(q) ||
+      t.description.toLowerCase().includes(q) ||
+      t.features.some((f) => f.toLowerCase().includes(q))
+    );
+  });
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === 'Enter' && visibleTools.length > 0) {
+      navigate(visibleTools[0].path);
     }
-  ];
+  };
 
   return (
     <div className="home">
-      <div className="home-header">
-        <h1 className="home-title">
-          <span className="home-icon">🧰</span>
-          Welcome to Dev Toolbox
-        </h1>
-        <p className="home-subtitle">
-          A comprehensive collection of developer utilities in one convenient desktop application.
-          Choose a tool from the sidebar or click on any card below to get started.
-        </p>
+      <div className="home-hero">
+        <div className="home-hero-brand">
+          <img
+            src={iconSrc}
+            alt="Dev Toolbox"
+            className="home-hero-logo"
+            width="52"
+            height="52"
+          />
+          <div>
+            <h1 className="home-title">Dev Toolbox</h1>
+            <p className="home-subtitle">
+              Fast, offline-first developer utilities in one native desktop workspace.
+            </p>
+          </div>
+        </div>
+
+        <div className="home-search-wrap">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="home-search-icon"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input
+            type="text"
+            className="home-search-input"
+            placeholder="Filter tools or press ⌘K anywhere..."
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            onKeyDown={handleSearchKeyDown}
+          />
+          {filter && (
+            <button
+              type="button"
+              className="home-search-clear"
+              onClick={() => setFilter('')}
+              aria-label="Clear filter"
+            >
+              ×
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="tools-grid">
-        {tools.map((tool) => (
-          <Link key={tool.path} to={tool.path} className="tool-card">
-            <div className="tool-card-header">
-              <span className="tool-card-icon">{tool.icon}</span>
-              <h3 className="tool-card-title">{tool.name}</h3>
+        {visibleTools.map((tool) => (
+          <Link
+            key={tool.path}
+            to={tool.path}
+            className="tool-card"
+            style={{ '--card-accent': tool.accent }}
+          >
+            <div className="tool-card-top">
+              <div className="tool-card-icon-wrap">
+                <ToolIcon path={tool.path} size={20} />
+              </div>
+              <kbd className="kbd">
+                {modKey}
+                {tool.shortcut}
+              </kbd>
             </div>
+            <h3 className="tool-card-title">{tool.name}</h3>
             <p className="tool-card-description">{tool.description}</p>
             <div className="tool-card-features">
-              {tool.features.map((feature, index) => (
-                <span key={index} className="feature-tag">
+              {tool.features.map((feature) => (
+                <span key={feature} className="feature-tag">
                   {feature}
                 </span>
               ))}
@@ -87,35 +177,28 @@ const Home = () => {
         ))}
       </div>
 
-      <div className="home-footer">
-        <div className="feature-highlights">
-          <h2>Why Dev Toolbox?</h2>
-          <div className="highlights-grid">
-            <div className="highlight-item">
-              <span className="highlight-icon">⚡</span>
-              <h3>Fast & Lightweight</h3>
-              <p>Native desktop performance with minimal resource usage</p>
-            </div>
-            <div className="highlight-item">
-              <span className="highlight-icon">🔒</span>
-              <h3>Privacy First</h3>
-              <p>All processing happens locally - your data never leaves your machine</p>
-            </div>
-            <div className="highlight-item">
-              <span className="highlight-icon">🎯</span>
-              <h3>Developer Focused</h3>
-              <p>Built by developers, for developers with the most common tools you need</p>
-            </div>
-            <div className="highlight-item">
-              <span className="highlight-icon">🌍</span>
-              <h3>Cross Platform</h3>
-              <p>Works on Windows, macOS, and Linux with consistent experience</p>
-            </div>
-          </div>
+      {visibleTools.length === 0 && (
+        <div className="home-empty">
+          No tools matched &ldquo;{filter}&rdquo;.
+        </div>
+      )}
+
+      <div className="home-strip">
+        <div className="home-strip-item">
+          <span className="home-strip-dot" />
+          <strong>100% Local Processing</strong> — your JSON, tokens, and regexes stay on your machine
+        </div>
+        <div className="home-strip-item">
+          <span className="home-strip-dot" />
+          <strong>CORS-Free API Client</strong> — desktop proxy bypasses browser restrictions
+        </div>
+        <div className="home-strip-item">
+          <span className="home-strip-dot" />
+          <strong>Keyboard-First</strong> — press <kbd className="kbd">{modKey}K</kbd> or <kbd className="kbd">{modKey}1–8</kbd> anytime
         </div>
       </div>
     </div>
   );
 };
 
-export default Home; 
+export default Home;

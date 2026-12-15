@@ -1,91 +1,135 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, nativeImage } = require('electron');
 const path = require('path');
+const fs = require('fs');
+const zlib = require('zlib');
 const isDev = require('electron-is-dev');
 
 let mainWindow;
 
+function resolveAppIcon() {
+  const candidates = isDev
+    ? [
+        path.join(__dirname, '../../public/icon.png'),
+        path.join(app.getAppPath(), 'public', 'icon.png'),
+        path.join(__dirname, '../../build/icon.png'),
+      ]
+    : [
+        path.join(__dirname, '../../build/icon.png'),
+        path.join(process.resourcesPath, 'icon.png'),
+        path.join(__dirname, '../../public/icon.png'),
+      ];
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      const img = nativeImage.createFromPath(candidate);
+      if (!img.isEmpty()) {
+        return { image: img, iconPath: candidate };
+      }
+    }
+  }
+  return { image: null, iconPath: null };
+}
+
+function sendToRenderer(channel, ...args) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, ...args);
+  }
+}
+
 function createWindow() {
-  // Create the browser window
+  const { image: appIcon } = resolveAppIcon();
+  const isMac = process.platform === 'darwin';
+
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
-    minWidth: 800,
-    minHeight: 600,
+    width: 1320,
+    height: 860,
+    minWidth: 900,
+    minHeight: 620,
+    backgroundColor: '#0f1117',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
       enableRemoteModule: false,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, 'preload.js'),
     },
-    icon: path.join(__dirname, '../../public/icon.png'),
-    titleBarStyle: 'default',
-    show: false
+    ...(appIcon ? { icon: appIcon } : {}),
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    ...(isMac ? { trafficLightPosition: { x: 14, y: 15 } } : {}),
+    show: false,
   });
 
-  // Load the app
-  const startUrl = isDev 
-    ? 'http://localhost:3004' 
+  const startUrl = isDev
+    ? 'http://localhost:3004'
     : `file://${path.join(__dirname, '../../build/index.html')}`;
-  
+
   mainWindow.loadURL(startUrl);
 
-  // Show window when ready to prevent visual flash
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
   });
 
-  // Open the DevTools in development
-  if (isDev) {
-    mainWindow.webContents.openDevTools();
+  if (isDev && process.env.OPEN_DEVTOOLS === '1') {
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
 
-  // Handle window closed
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
 
-// Create menu
 function createMenu() {
+  const isMac = process.platform === 'darwin';
+
   const template = [
+    ...(isMac
+      ? [
+          {
+            label: app.name,
+            submenu: [
+              { role: 'about' },
+              { type: 'separator' },
+              { role: 'services' },
+              { type: 'separator' },
+              { role: 'hide' },
+              { role: 'hideOthers' },
+              { role: 'unhide' },
+              { type: 'separator' },
+              { role: 'quit' },
+            ],
+          },
+        ]
+      : []),
     {
       label: 'File',
       submenu: [
         {
           label: 'New',
           accelerator: 'CmdOrCtrl+N',
-          click: () => {
-            mainWindow.webContents.send('menu-new');
-          }
+          click: () => sendToRenderer('menu-new'),
         },
         {
-          label: 'Open',
+          label: 'Open File...',
           accelerator: 'CmdOrCtrl+O',
           click: async () => {
+            if (!mainWindow) return;
             const result = await dialog.showOpenDialog(mainWindow, {
               properties: ['openFile'],
               filters: [
                 { name: 'All Files', extensions: ['*'] },
                 { name: 'JSON', extensions: ['json'] },
                 { name: 'Text', extensions: ['txt'] },
-                { name: 'Markdown', extensions: ['md'] }
-              ]
+                { name: 'Markdown', extensions: ['md'] },
+              ],
             });
-            
-            if (!result.canceled) {
-              mainWindow.webContents.send('menu-open', result.filePaths[0]);
+
+            if (!result.canceled && result.filePaths[0]) {
+              sendToRenderer('menu-open', result.filePaths[0]);
             }
-          }
+          },
         },
         { type: 'separator' },
-        {
-          label: 'Exit',
-          accelerator: process.platform === 'darwin' ? 'Cmd+Q' : 'Ctrl+Q',
-          click: () => {
-            app.quit();
-          }
-        }
-      ]
+        isMac ? { role: 'close' } : { role: 'quit' },
+      ],
     },
     {
       label: 'Edit',
@@ -96,8 +140,8 @@ function createMenu() {
         { role: 'cut' },
         { role: 'copy' },
         { role: 'paste' },
-        { role: 'selectall' }
-      ]
+        { role: 'selectAll' },
+      ],
     },
     {
       label: 'View',
@@ -110,80 +154,101 @@ function createMenu() {
         { role: 'zoomIn' },
         { role: 'zoomOut' },
         { type: 'separator' },
-        { role: 'togglefullscreen' }
-      ]
+        { role: 'togglefullscreen' },
+      ],
     },
     {
       label: 'Tools',
       submenu: [
         {
+          label: 'Home',
+          accelerator: 'CmdOrCtrl+0',
+          click: () => sendToRenderer('navigate-to', '/'),
+        },
+        { type: 'separator' },
+        {
           label: 'JSON Formatter',
-          click: () => {
-            mainWindow.webContents.send('navigate-to', '/json-formatter');
-          }
+          accelerator: 'CmdOrCtrl+1',
+          click: () => sendToRenderer('navigate-to', '/json-formatter'),
         },
         {
-          label: 'Base64/JWT Decoder',
-          click: () => {
-            mainWindow.webContents.send('navigate-to', '/decoder');
-          }
+          label: 'Base64 / JWT Decoder',
+          accelerator: 'CmdOrCtrl+2',
+          click: () => sendToRenderer('navigate-to', '/decoder'),
         },
         {
           label: 'cURL Converter',
-          click: () => {
-            mainWindow.webContents.send('navigate-to', '/curl-converter');
-          }
+          accelerator: 'CmdOrCtrl+3',
+          click: () => sendToRenderer('navigate-to', '/curl-converter'),
         },
         {
           label: 'Regex Tester',
-          click: () => {
-            mainWindow.webContents.send('navigate-to', '/regex-tester');
-          }
+          accelerator: 'CmdOrCtrl+4',
+          click: () => sendToRenderer('navigate-to', '/regex-tester'),
         },
         {
           label: 'Color Picker',
-          click: () => {
-            mainWindow.webContents.send('navigate-to', '/color-picker');
-          }
+          accelerator: 'CmdOrCtrl+5',
+          click: () => sendToRenderer('navigate-to', '/color-picker'),
         },
         {
           label: 'Markdown Preview',
-          click: () => {
-            mainWindow.webContents.send('navigate-to', '/markdown-preview');
-          }
+          accelerator: 'CmdOrCtrl+6',
+          click: () => sendToRenderer('navigate-to', '/markdown-preview'),
         },
         {
           label: 'API Tester',
-          click: () => {
-            mainWindow.webContents.send('navigate-to', '/api-tester');
-          }
-        }
-      ]
+          accelerator: 'CmdOrCtrl+7',
+          click: () => sendToRenderer('navigate-to', '/api-tester'),
+        },
+        {
+          label: 'Notes',
+          accelerator: 'CmdOrCtrl+8',
+          click: () => sendToRenderer('navigate-to', '/notes'),
+        },
+      ],
     },
     {
       label: 'Help',
       submenu: [
         {
-          label: 'About',
+          label: 'About Dev Toolbox',
           click: () => {
+            if (!mainWindow) return;
             dialog.showMessageBox(mainWindow, {
               type: 'info',
               title: 'About Dev Toolbox',
-              message: 'Dev Toolbox v1.0.0',
-              detail: 'A mini all-in-one utility for developers'
+              message: `Dev Toolbox v${app.getVersion()}`,
+              detail: 'Offline-first developer utilities desktop application',
             });
-          }
-        }
-      ]
-    }
+          },
+        },
+      ],
+    },
   ];
 
   const menu = Menu.buildFromTemplate(template);
   Menu.setApplicationMenu(menu);
 }
 
-// App event listeners
-app.whenReady(() => {
+app.setName('Dev Toolbox');
+
+app.whenReady().then(() => {
+  const { image: appIcon, iconPath } = resolveAppIcon();
+
+  if (process.platform === 'darwin') {
+    if (app.dock && appIcon) {
+      app.dock.setIcon(appIcon);
+    }
+    if (app.setAboutPanelOptions) {
+      app.setAboutPanelOptions({
+        applicationName: 'Dev Toolbox',
+        applicationVersion: app.getVersion(),
+        ...(iconPath ? { iconPath } : {}),
+      });
+    }
+  }
+
   createWindow();
   createMenu();
 });
@@ -201,15 +266,52 @@ app.on('activate', () => {
 });
 
 // IPC handlers
-ipcMain.handle('get-app-version', () => {
-  return app.getVersion();
-});
+ipcMain.handle('get-app-version', () => app.getVersion());
 
-// HTTP proxy — bypasses CORS by making requests from the main process
-ipcMain.handle('http-request', async (_event, opts) => {
-  const http = opts.url.startsWith('https') ? require('https') : require('http');
-  const { URL } = require('url');
-  const parsed = new URL(opts.url);
+function decompressBody(buffer, encoding) {
+  const enc = (encoding || '').toLowerCase();
+  try {
+    if (enc.includes('gzip')) return zlib.gunzipSync(buffer).toString('utf-8');
+    if (enc.includes('br')) return zlib.brotliDecompressSync(buffer).toString('utf-8');
+    if (enc.includes('deflate')) return zlib.inflateSync(buffer).toString('utf-8');
+  } catch {
+    // Fall back to raw utf-8 if server mislabels encoding
+  }
+  return buffer.toString('utf-8');
+}
+
+function executeHttpRequest(opts, redirectsLeft = 5) {
+  let rawUrl = (opts.url || '').trim();
+  if (!/^https?:\/\//i.test(rawUrl)) {
+    rawUrl = `https://${rawUrl}`;
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (err) {
+    return Promise.resolve({
+      status: 0,
+      statusText: 'Invalid URL',
+      data: '',
+      headers: {},
+      error: true,
+      message: `Invalid URL: ${err.message}`,
+    });
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return Promise.resolve({
+      status: 0,
+      statusText: 'Unsupported Protocol',
+      data: '',
+      headers: {},
+      error: true,
+      message: `Only http:// and https:// URLs are supported (received ${parsed.protocol})`,
+    });
+  }
+
+  const client = parsed.protocol === 'https:' ? require('https') : require('http');
 
   return new Promise((resolve) => {
     const reqOpts = {
@@ -221,18 +323,36 @@ ipcMain.handle('http-request', async (_event, opts) => {
       timeout: opts.timeout || 30000,
     };
 
-    const req = http.request(reqOpts, (res) => {
+    const req = client.request(reqOpts, (res) => {
+      const statusCode = res.statusCode || 0;
+      const location = res.headers.location;
+
+      // Follow standard HTTP redirects
+      if ([301, 302, 303, 307, 308].includes(statusCode) && location && redirectsLeft > 0) {
+        res.resume();
+        const nextUrl = new URL(location, parsed).toString();
+        const nextMethod = statusCode === 303 ? 'GET' : reqOpts.method;
+        const nextBody = statusCode === 303 ? '' : opts.body;
+        resolve(
+          executeHttpRequest(
+            { ...opts, url: nextUrl, method: nextMethod, body: nextBody },
+            redirectsLeft - 1
+          )
+        );
+        return;
+      }
+
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
-        const body = Buffer.concat(chunks).toString('utf-8');
+        const buffer = Buffer.concat(chunks);
+        const body = decompressBody(buffer, res.headers['content-encoding']);
         const headers = {};
-        // Flatten header arrays
         for (const [k, v] of Object.entries(res.headers)) {
           headers[k] = Array.isArray(v) ? v.join(', ') : v;
         }
         resolve({
-          status: res.statusCode,
+          status: statusCode,
           statusText: res.statusMessage || '',
           headers,
           data: body,
@@ -242,12 +362,26 @@ ipcMain.handle('http-request', async (_event, opts) => {
     });
 
     req.on('error', (err) => {
-      resolve({ status: 0, statusText: 'Network Error', data: '', headers: {}, error: true, message: err.message });
+      resolve({
+        status: 0,
+        statusText: 'Network Error',
+        data: '',
+        headers: {},
+        error: true,
+        message: err.message,
+      });
     });
 
     req.on('timeout', () => {
       req.destroy();
-      resolve({ status: 0, statusText: 'Timeout', data: '', headers: {}, error: true, message: 'Request timed out' });
+      resolve({
+        status: 0,
+        statusText: 'Timeout',
+        data: '',
+        headers: {},
+        error: true,
+        message: 'Request timed out',
+      });
     });
 
     if (opts.body) {
@@ -255,15 +389,18 @@ ipcMain.handle('http-request', async (_event, opts) => {
     }
     req.end();
   });
-});
+}
+
+// HTTP proxy — bypasses CORS by making requests from the main process
+ipcMain.handle('http-request', async (_event, opts) => executeHttpRequest(opts));
 
 ipcMain.handle('show-save-dialog', async () => {
-  const result = await dialog.showSaveDialog(mainWindow, {
+  if (!mainWindow) return { canceled: true };
+  return dialog.showSaveDialog(mainWindow, {
     filters: [
       { name: 'JSON', extensions: ['json'] },
       { name: 'Text', extensions: ['txt'] },
-      { name: 'All Files', extensions: ['*'] }
-    ]
+      { name: 'All Files', extensions: ['*'] },
+    ],
   });
-  return result;
-}); 
+});
