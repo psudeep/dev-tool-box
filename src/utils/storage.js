@@ -25,6 +25,25 @@ export function resetStorageCacheForTests() {
   memoryMirror = null;
 }
 
+export function refreshStorageCacheFromDisk(importedData = null) {
+  memoryMirror = null;
+  const fresh = ensureHydrated();
+  if (importedData && typeof importedData === 'object') {
+    Object.entries(importedData).forEach(([k, v]) => {
+      fresh[k] = v;
+      try {
+        localStorage.setItem(k, JSON.stringify(v));
+      } catch {
+        // Ignore quota errors
+      }
+    });
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dev-toolbox-workspace-reloaded', { detail: fresh }));
+  }
+  return fresh;
+}
+
 function isEmptyPlainObject(v) {
   return Boolean(v) && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length === 0;
 }

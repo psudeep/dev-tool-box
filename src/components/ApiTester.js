@@ -1,11 +1,27 @@
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { useInRouterContext, useNavigate } from 'react-router-dom';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
 import axios from 'axios';
 import { repairJson } from '../utils/jsonRepair';
 import { storeGet, storeSet, storeGetString, storeSetString } from '../utils/storage';
+import { getAccount } from '../utils/account';
+import { parseJwtMeta, findJwtsInResponse } from '../utils/jwtDetect';
+import { generateCollectionReadme } from '../utils/collectionReadme';
+import ResponseDiffView from './ResponseDiffView';
+import LoadTestPanel from './LoadTestPanel';
+import CollectionReadmeView from './CollectionReadmeView';
 import './ApiTester.css';
+
+function ApiTesterRouterBridge({ onNavigateReady }) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    onNavigateReady(navigate);
+    return () => onNavigateReady(null);
+  }, [navigate, onNavigateReady]);
+  return null;
+}
 
 /* ── common HTTP headers for autocomplete ────────────── */
 const COMMON_HEADERS = [
@@ -184,6 +200,68 @@ const newTab = (overrides = {}) => ({
 
 /* ── component ────────────────────────────────────────── */
 export default function ApiTester() {
+  const inRouter = useInRouterContext();
+  const navigateRef = useRef(null);
+  const handleNavigateReady = useCallback((navFn) => {
+    navigateRef.current = navFn;
+  }, []);
+
+  const [diffBaselineId, setDiffBaselineId] = useState('');
+  const [accountSummary, setAccountSummary] = useState(() => getAccount());
+
+  useEffect(() => {
+    const onAccountChanged = (e) => setAccountSummary(e?.detail || getAccount());
+    const onWorkspaceReloaded = (e) => {
+      const fresh = e?.detail;
+      if (Array.isArray(fresh?.['api-collections'])) {
+        setCollections(fresh['api-collections']);
+      }
+      if (Array.isArray(fresh?.['api-environments']) && fresh['api-environments'].length > 0) {
+        setEnvironments(fresh['api-environments']);
+      }
+    };
+    window.addEventListener('dev-toolbox-account-changed', onAccountChanged);
+    window.addEventListener('dev-toolbox-workspace-reloaded', onWorkspaceReloaded);
+    return () => {
+      window.removeEventListener('dev-toolbox-account-changed', onAccountChanged);
+      window.removeEventListener('dev-toolbox-workspace-reloaded', onWorkspaceReloaded);
+    };
+  }, []);
+
+  const openSettings = (tab = 'themes') => {
+    window.dispatchEvent(new CustomEvent('dev-toolbox-open-settings', { detail: { tab } }));
+  };
+
+  const openCollectionReadme = (col) => {
+    if (!col) return;
+    // Ensure collection has an initialized README persisted on first open
+    if (!col.readme || typeof col.readme.content !== 'string') {
+      const initialReadme = generateCollectionReadme(col, environments);
+      setCollections((prev) =>
+        prev.map((c) => (c.id === col.id ? { ...c, readme: initialReadme } : c))
+      );
+    }
+    const existing = tabs.find((t) => t.type === 'readme' && t.collectionId === col.id);
+    if (existing) {
+      setActiveId(existing.id);
+      return;
+    }
+    addTab({
+      type: 'readme',
+      name: `${col.name} — README`,
+      method: 'DOC',
+      collectionId: col.id,
+      requestId: `readme:${col.id}`,
+      dirty: false,
+    });
+  };
+
+  const updateCollectionReadme = (colId, nextReadme) => {
+    setCollections((prev) =>
+      prev.map((c) => (c.id === colId ? { ...c, readme: nextReadme } : c))
+    );
+  };
+
   /* response caching toggle (on by default) */
   const [cacheResponses, setCacheResponses] = useState(() => {
     const saved = storeGetString('api-cache-responses', '');
@@ -280,6 +358,41 @@ export default function ApiTester() {
   const dragStartY = useRef(0);
   const dragStartH = useRef(0);
   const mainRef = useRef(null);
+
+  /* resizable history panel */
+  const [historyWidth, setHistoryWidth] = useState(() => {
+    const saved = parseInt(storeGetString('api-history-width', ''), 10);
+    return Number.isFinite(saved) ? Math.max(180, Math.min(520, saved)) : 260;
+  });
+  const isHistDragging = useRef(false);
+  const histDragStartX = useRef(0);
+  const histDragStartW = useRef(0);
+
+  const onHistResizerMouseDown = (e) => {
+    e.preventDefault();
+    isHistDragging.current = true;
+    histDragStartX.current = e.clientX;
+    histDragStartW.current = historyWidth;
+    let latestW = historyWidth;
+    const onMove = (ev) => {
+      if (!isHistDragging.current) return;
+      const delta = histDragStartX.current - ev.clientX;
+      latestW = Math.max(180, Math.min(520, histDragStartW.current + delta));
+      setHistoryWidth(latestW);
+    };
+    const onUp = () => {
+      isHistDragging.current = false;
+      storeSetString('api-history-width', String(latestW));
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    document.body.style.cursor = 'ew-resize';
+    document.body.style.userSelect = 'none';
+  };
 
   /* resizable sidebar */
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -1150,6 +1263,98 @@ export default function ApiTester() {
     }
   };
 
+  /* ── single-request runner for QA Load Tester ──────── */
+  const executeSingleRequestForLoadTest = async ({ timeoutMs = 15000 } = {}) => {
+    const tab = at;
+    if (!tab?.url) {
+      return { error: true, status: 0, errorMessage: 'Missing URL', size: 0, body: '' };
+    }
+    const finalUrl = buildUrl(tab);
+    const h = buildHeaders(tab);
+    const allowsBody = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(tab.method);
+    let bodyData = '';
+
+    if (allowsBody && tab.bodyType === 'raw' && tab.bodyRaw) {
+      bodyData = interpolate(tab.bodyRaw);
+    } else if (allowsBody && tab.bodyType === 'x-www-form-urlencoded') {
+      const activeRows = (tab.bodyForm || []).filter((r) => r.enabled && r.key);
+      const usp = new URLSearchParams();
+      activeRows.forEach((r) => usp.append(interpolate(r.key), interpolate(r.value)));
+      bodyData = usp.toString();
+      if (!Object.keys(h).some((k) => k.toLowerCase() === 'content-type')) {
+        h['Content-Type'] = 'application/x-www-form-urlencoded';
+      }
+    } else if (allowsBody && tab.bodyType === 'form-data') {
+      const activeRows = (tab.bodyForm || []).filter((r) => r.enabled && r.key);
+      const boundary = `----DevToolboxBoundary${Date.now().toString(16)}`;
+      bodyData =
+        activeRows
+          .map((r) => `--${boundary}\r\nContent-Disposition: form-data; name="${interpolate(r.key)}"\r\n\r\n${interpolate(r.value)}\r\n`)
+          .join('') + `--${boundary}--\r\n`;
+      Object.keys(h).forEach((k) => { if (k.toLowerCase() === 'content-type') delete h[k]; });
+      h['Content-Type'] = `multipart/form-data; boundary=${boundary}`;
+    }
+
+    const useProxy = window.electronAPI?.httpRequest;
+    if (useProxy) {
+      const res = await window.electronAPI.httpRequest({
+        url: finalUrl,
+        method: tab.method,
+        headers: h,
+        body: bodyData,
+        timeout: timeoutMs,
+      });
+      if (res.error) {
+        return { error: true, status: 0, errorMessage: res.message || 'Network Error', size: 0, body: '' };
+      }
+      const rawBody = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+      return {
+        error: false,
+        status: res.status,
+        size: new TextEncoder().encode(rawBody).length,
+        body: rawBody,
+      };
+    }
+
+    try {
+      let data;
+      if (bodyData) {
+        try { data = JSON.parse(bodyData); } catch { data = bodyData; }
+      }
+      const res = await axios({
+        method: tab.method.toLowerCase(),
+        url: finalUrl,
+        headers: h,
+        data,
+        timeout: timeoutMs,
+        validateStatus: () => true,
+      });
+      const rawBody = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+      return {
+        error: false,
+        status: res.status,
+        size: new TextEncoder().encode(rawBody).length,
+        body: rawBody,
+      };
+    } catch (err) {
+      return { error: true, status: err.response?.status || 0, errorMessage: err.message || 'Network Error', size: 0, body: '' };
+    }
+  };
+
+  /* ── 1-click JWT handoff to Decoder ────────────────── */
+  const inspectJwtInDecoder = (token, sourceLabel = 'Bearer Token') => {
+    if (!token) return;
+    const payload = { jwtToken: token, sourceLabel, from: '/api-tester' };
+    try {
+      sessionStorage.setItem('dev-toolbox-jwt-handoff', JSON.stringify(payload));
+    } catch {
+      // Ignore storage errors
+    }
+    if (navigateRef.current) {
+      navigateRef.current('/decoder', { state: payload });
+    }
+  };
+
   /* ── collections & saved responses ──────────────────── */
   const loadRequest = (req, colId) => {
     // Check if already open in a tab
@@ -1459,11 +1664,33 @@ export default function ApiTester() {
     ? String(at.response.headers['set-cookie']).split(/,(?=\s*[^;=]+=)/)
     : [];
 
+  // Detect JWT in Bearer auth token (or Authorization header) and in response body/headers
+  const resolvedBearerToken = at.authType === 'bearer' ? interpolate(at.bearerToken) : '';
+  const authHeaderRow = (at.headers || []).find(
+    (h) => h.enabled && h.key.trim().toLowerCase() === 'authorization' && h.value
+  );
+  const resolvedAuthHeader = authHeaderRow ? interpolate(authHeaderRow.value) : '';
+  const bearerJwtMeta = useMemo(() => {
+    if (at.authType === 'bearer' && resolvedBearerToken) {
+      return parseJwtMeta(resolvedBearerToken);
+    }
+    if (resolvedAuthHeader) {
+      return parseJwtMeta(resolvedAuthHeader);
+    }
+    return null;
+  }, [at.authType, resolvedBearerToken, resolvedAuthHeader]);
+
+  const responseJwts = useMemo(() => {
+    if (!at.response || at.response.error) return [];
+    return findJwtsInResponse(at.response.bodyStr, at.response.headers);
+  }, [at.response]);
+
   /* ══════════════════════════════════════════════════════
      RENDER
      ══════════════════════════════════════════════════════ */
   return (
     <div className="apt">
+      {inRouter && <ApiTesterRouterBridge onNavigateReady={handleNavigateReady} />}
 
       {/* ═══ COLLECTIONS PANEL ═══ */}
       <aside className="apt-sidebar" style={{ width: sidebarWidth, minWidth: sidebarWidth }}>
@@ -1534,6 +1761,7 @@ export default function ApiTester() {
                   >···</button>
                   {colMenuOpen === col.id && (
                     <div className="apt-col-menu">
+                      <button onClick={e => { e.stopPropagation(); openCollectionReadme(col); setColMenuOpen(null); }}>📌 Open README Docs</button>
                       <button onClick={e => { e.stopPropagation(); setRenamingCol({ id: col.id, name: col.name }); setColMenuOpen(null); }}>✏ Rename</button>
                       <button onClick={e => { e.stopPropagation(); exportCollection(col); }}>⬇ Export Collection (JSON)</button>
                       <div className="apt-col-menu-divider" />
@@ -1543,9 +1771,18 @@ export default function ApiTester() {
                 </div>
               </div>
 
-              {/* Requests list */}
+              {/* Requests list (Pinned README always first) */}
               {expandedCols[col.id] && (
                 <div className="apt-col-reqs">
+                  <div
+                    className={`apt-req apt-req--readme ${tabs.some(t => t.type === 'readme' && t.collectionId === col.id && t.id === activeId) ? 'apt-req--active' : ''}`}
+                    onClick={() => openCollectionReadme(col)}
+                    title="Pinned collection README — API summary, auth, UAT/Prod URLs & Mermaid workflow"
+                  >
+                    <span className="apt-req-pin-ico" aria-hidden="true">📌</span>
+                    <span className="apt-req-n">README</span>
+                    <span className="apt-req-doc-tag">DOCS</span>
+                  </div>
                   {col.requests.length === 0 && <div className="apt-req-none">No requests — click + to add</div>}
                   {col.requests.map(req => (
                     <div
@@ -1562,6 +1799,39 @@ export default function ApiTester() {
               )}
             </div>
           ))}
+        </div>
+
+        {/* Bottom left sidebar footer: Account (Guest default) + Settings */}
+        <div className="apt-sb-footer">
+          <button
+            type="button"
+            className="apt-sb-footer-btn"
+            onClick={() => openSettings('account')}
+            title="Account & Profile Management"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {accountSummary.displayName || 'Guest User'}
+            </span>
+            <span className="apt-sb-footer-badge">
+              {accountSummary.mode === 'github' ? 'GitHub' : 'Guest'}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="apt-sb-footer-btn"
+            onClick={() => openSettings('themes')}
+            title="Settings — Themes, Account & Git Sync (⌘,)"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span>Settings</span>
+          </button>
         </div>
       </aside>
 
@@ -1580,7 +1850,11 @@ export default function ApiTester() {
                 className={`apt-tab ${t.id === activeId ? 'apt-tab--active' : ''}`}
                 onClick={() => setActiveId(t.id)}
               >
-                <span className="apt-tab-m" style={{ color: METHOD_COLORS[t.method] || '#888' }}>{t.method}</span>
+                {t.type === 'readme' ? (
+                  <span className="apt-tab-m apt-tab-m--doc">📌 DOC</span>
+                ) : (
+                  <span className="apt-tab-m" style={{ color: METHOD_COLORS[t.method] || '#888' }}>{t.method}</span>
+                )}
                 <span className="apt-tab-n">{t.name || 'New Request'}</span>
                 {t.dirty && <span className="apt-tab-dot" title="Unsaved changes" />}
                 {t.loading && <span className="apt-tab-spin" />}
@@ -1623,6 +1897,19 @@ export default function ApiTester() {
           </div>
         </div>
 
+        {/* ── Pinned Collection README workspace OR Request/Response workspace ── */}
+        {at.type === 'readme' ? (
+          <CollectionReadmeView
+            collection={collections.find((c) => c.id === at.collectionId)}
+            environments={environments}
+            onUpdateReadme={updateCollectionReadme}
+            onToast={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(''), 2400);
+            }}
+          />
+        ) : (
+          <>
         {/* ── Breadcrumb + actions ── */}
         <div className="apt-crumb-bar">
           <div className="apt-crumb">
@@ -1879,6 +2166,14 @@ export default function ApiTester() {
                     {t.charAt(0).toUpperCase() + t.slice(1)}
                     {badges[t] > 0 && <span className="apt-rtab-badge">{badges[t]}</span>}
                     {t === 'authorization' && at.authType !== 'none' && <span className="apt-rtab-dot" />}
+                    {t === 'authorization' && bearerJwtMeta && (
+                      <span
+                        className={`apt-jwt-mini ${bearerJwtMeta.isExpired ? 'apt-jwt-mini--exp' : 'apt-jwt-mini--ok'}`}
+                        title={bearerJwtMeta.expiresInText || 'Valid JWT'}
+                      >
+                        JWT
+                      </span>
+                    )}
                     {t === 'body' && at.bodyType !== 'none' && at.bodyRaw && <span className="apt-rtab-dot apt-rtab-dot--orange" />}
                   </button>
                 );
@@ -1924,6 +2219,31 @@ export default function ApiTester() {
                   <div className="apt-auth-fields">
                     <label>Token</label>
                     <input className="apt-field" placeholder="Bearer token or {{TOKEN}}" value={at.bearerToken} onChange={e => upd({ bearerToken: e.target.value })} />
+                    {bearerJwtMeta && (
+                      <div className={`apt-jwt-bar ${bearerJwtMeta.isExpired ? 'apt-jwt-bar--exp' : 'apt-jwt-bar--ok'}`}>
+                        <div className="apt-jwt-bar-info">
+                          <span className="apt-jwt-pill">JWT · {bearerJwtMeta.alg}</span>
+                          {bearerJwtMeta.expiresInText && (
+                            <span className={`apt-jwt-exp ${bearerJwtMeta.isExpired ? 'exp' : 'ok'}`}>
+                              {bearerJwtMeta.isExpired ? '⚠ ' : '● '}
+                              {bearerJwtMeta.expiresInText}
+                            </span>
+                          )}
+                          {bearerJwtMeta.subject && (
+                            <span className="apt-jwt-sub" title={bearerJwtMeta.subject}>
+                              sub: {bearerJwtMeta.subject}
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="apt-jwt-inspect-btn"
+                          onClick={() => inspectJwtInDecoder(bearerJwtMeta.token, 'Bearer Token')}
+                        >
+                          Inspect in Decoder →
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
                 {at.authType === 'basic' && (
@@ -2047,11 +2367,24 @@ export default function ApiTester() {
           <div className="apt-resp-bar">
             <div className="apt-req-tabs">
               <div className="apt-req-tabs-left">
-                {['body', 'headers', 'code', 'saved'].map(t => (
+                {['body', 'headers', 'code', 'saved', 'diff', 'loadtest'].map(t => (
                   <button key={t} className={`apt-rtab ${at.respTab === t ? 'active' : ''}`} onClick={() => upd({ respTab: t })}>
-                    {t === 'code' ? 'Code Snippet' : t === 'saved' ? 'Saved' : t.charAt(0).toUpperCase() + t.slice(1)}
+                    {t === 'code'
+                      ? 'Code Snippet'
+                      : t === 'saved'
+                      ? 'Saved'
+                      : t === 'diff'
+                      ? 'Diff'
+                      : t === 'loadtest'
+                      ? '⚡ Load Test'
+                      : t.charAt(0).toUpperCase() + t.slice(1)}
                     {t === 'saved' && (at.savedResponses?.length || 0) > 0 && (
                       <span className="apt-rtab-badge">{at.savedResponses.length}</span>
+                    )}
+                    {t === 'body' && responseJwts.length > 0 && (
+                      <span className="apt-jwt-mini apt-jwt-mini--ok" title={`${responseJwts.length} JWT(s) detected in response`}>
+                        JWT
+                      </span>
                     )}
                   </button>
                 ))}
@@ -2121,10 +2454,10 @@ export default function ApiTester() {
           </div>
 
           <div className="apt-resp-body">
-            {at.respTab !== 'code' && at.respTab !== 'saved' && at.loading && (
+            {at.respTab !== 'code' && at.respTab !== 'saved' && at.respTab !== 'diff' && at.respTab !== 'loadtest' && at.loading && (
               <div className="apt-resp-empty"><div className="apt-spinner" /><p>Sending request…</p></div>
             )}
-            {at.respTab !== 'code' && at.respTab !== 'saved' && !at.loading && !at.response && (
+            {at.respTab !== 'code' && at.respTab !== 'saved' && at.respTab !== 'diff' && at.respTab !== 'loadtest' && !at.loading && !at.response && (
               <div className="apt-resp-empty">
                 <p>Send request to get a response</p>
                 <span className="apt-shortcut">⌘ ↵</span>
@@ -2155,6 +2488,17 @@ export default function ApiTester() {
                         </div>
                       </div>
                       <div className="apt-saved-actions">
+                        <button
+                          type="button"
+                          className="apt-copy-btn"
+                          onClick={() => {
+                            setDiffBaselineId(saved.id);
+                            upd({ respTab: 'diff' });
+                          }}
+                          title="Compare current response against this saved snapshot"
+                        >
+                          Compare
+                        </button>
                         <button
                           type="button"
                           className="apt-copy-btn"
@@ -2209,12 +2553,72 @@ export default function ApiTester() {
                 <SyntaxPre code={generateSnippet(codeLang)} lang={codeLang} />
               </div>
             )}
-            {at.respTab !== 'code' && at.respTab !== 'saved' && !at.loading && at.response && (
+            {/* Response Diff — compare current response vs Saved Response snapshot */}
+            {at.respTab === 'diff' && (
+              <ResponseDiffView
+                method={at.method}
+                url={resolvedUrl || at.url}
+                currentResponse={at.response}
+                savedResponses={at.savedResponses || []}
+                initialBaselineId={diffBaselineId}
+                onSaveCurrent={openSaveRespModal}
+                onCopyToast={(msg) => {
+                  setToast(msg);
+                  setTimeout(() => setToast(''), 2400);
+                }}
+              />
+            )}
+            {/* QA & Product Load Test Runner */}
+            {at.respTab === 'loadtest' && (
+              <LoadTestPanel
+                method={at.method}
+                url={resolvedUrl || at.url}
+                requestName={at.name}
+                executeSingleRequest={executeSingleRequestForLoadTest}
+                onToast={(msg) => {
+                  setToast(msg);
+                  setTimeout(() => setToast(''), 2800);
+                }}
+              />
+            )}
+            {at.respTab !== 'code' && at.respTab !== 'saved' && at.respTab !== 'diff' && at.respTab !== 'loadtest' && !at.loading && at.response && (
               <>
                 {at.respTab === 'body' && (
                   at.response.error
                     ? <div className="apt-err-msg">{at.response.message}</div>
-                    : <CodeMirror value={at.response.bodyStr} height="100%" extensions={[json()]} theme={oneDark} editable={false} />
+                    : (
+                      <div className="apt-resp-body-wrap">
+                        {responseJwts.length > 0 && (
+                          <div className="apt-jwt-resp-strip" aria-label="Detected JWT tokens">
+                            <span className="apt-jwt-strip-lbl">JWT Detected:</span>
+                            {responseJwts.map((jwt, idx) => (
+                              <div
+                                key={`${jwt.source}-${idx}`}
+                                className={`apt-jwt-chip ${jwt.isExpired ? 'apt-jwt-chip--exp' : 'apt-jwt-chip--ok'}`}
+                              >
+                                <span className="apt-jwt-chip-src">{jwt.source}</span>
+                                <span className="apt-jwt-chip-alg">{jwt.alg}</span>
+                                {jwt.expiresInText && (
+                                  <span className="apt-jwt-chip-exp">
+                                    {jwt.isExpired ? 'Expired' : jwt.expiresInText}
+                                  </span>
+                                )}
+                                <button
+                                  type="button"
+                                  className="apt-jwt-inspect-btn apt-jwt-inspect-btn--sm"
+                                  onClick={() => inspectJwtInDecoder(jwt.token, jwt.source)}
+                                >
+                                  Inspect in Decoder →
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        <div className="apt-resp-cm-wrap">
+                          <CodeMirror value={at.response.bodyStr} height="100%" extensions={[json()]} theme={oneDark} editable={false} />
+                        </div>
+                      </div>
+                    )
                 )}
                 {at.respTab === 'headers' && !at.response.error && (
                   <div className="apt-resp-hdrs">
@@ -2230,29 +2634,38 @@ export default function ApiTester() {
             )}
           </div>
         </div>
+          </>
+        )}
       </div>
 
       {/* ═══ HISTORY PANEL ═══ */}
       {showHistory && (
-        <div className="apt-history">
-          <div className="apt-history-head">
-            <span>History</span>
-            <div style={{ display: 'flex', gap: 8 }}>
-              {history.length > 0 && <button onClick={() => setHistory([])}>Clear</button>}
-              <button className="apt-history-close" onClick={() => setShowHistory(false)}>✕</button>
+        <>
+          <div
+            className="apt-sb-resizer"
+            onMouseDown={onHistResizerMouseDown}
+            title="Drag to resize history panel"
+          />
+          <div className="apt-history" style={{ width: historyWidth, minWidth: historyWidth }}>
+            <div className="apt-history-head">
+              <span>History</span>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {history.length > 0 && <button onClick={() => setHistory([])}>Clear</button>}
+                <button className="apt-history-close" onClick={() => setShowHistory(false)}>✕</button>
+              </div>
             </div>
+            {history.length === 0 && <p className="apt-history-empty">No history yet</p>}
+            {history.map(item => (
+              <div key={item.id} className="apt-hist-item"
+                onClick={() => { addTab({ method: item.method, url: item.url, name: item.url.split('/').pop().split('?')[0] || 'Request' }); setShowHistory(false); }}>
+                <span style={{ color: METHOD_COLORS[item.method] || '#888', fontWeight: 700, fontSize: 10 }}>{item.method}</span>
+                <span className="apt-hist-url" title={item.url}>{item.url}</span>
+                <span className={`apt-status ${getStatusClass(item.status)}`} style={{ fontSize: 10 }}>{item.status}</span>
+                <span style={{ color: '#64748b', fontSize: 10 }}>{item.time}ms</span>
+              </div>
+            ))}
           </div>
-          {history.length === 0 && <p className="apt-history-empty">No history yet</p>}
-          {history.map(item => (
-            <div key={item.id} className="apt-hist-item"
-              onClick={() => { addTab({ method: item.method, url: item.url, name: item.url.split('/').pop().split('?')[0] || 'Request' }); setShowHistory(false); }}>
-              <span style={{ color: METHOD_COLORS[item.method] || '#888', fontWeight: 700, fontSize: 11, minWidth: 58 }}>{item.method}</span>
-              <span className="apt-hist-url">{item.url}</span>
-              <span className={`apt-status ${getStatusClass(item.status)}`} style={{ fontSize: 11 }}>{item.status}</span>
-              <span style={{ color: '#444', fontSize: 10 }}>{item.time}ms</span>
-            </div>
-          ))}
-        </div>
+        </>
       )}
 
       {/* ═══ MODALS ═══ */}

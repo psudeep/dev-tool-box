@@ -17,6 +17,8 @@ import MarkdownPreview from './components/MarkdownPreview';
 import ApiTester from './components/ApiTester';
 import Notes from './components/Notes';
 import Home from './components/Home';
+import SettingsModal from './components/SettingsModal';
+import { initTheme } from './utils/themes';
 import './App.css';
 
 const Router =
@@ -146,6 +148,21 @@ function AppContent() {
   const navigate = useNavigate();
   const location = useLocation();
   const [cmdOpen, setCmdOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState('themes');
+
+  useEffect(() => {
+    initTheme();
+  }, []);
+
+  useEffect(() => {
+    const onOpenSettings = (e) => {
+      setSettingsTab(e?.detail?.tab || 'themes');
+      setSettingsOpen(true);
+    };
+    window.addEventListener('dev-toolbox-open-settings', onOpenSettings);
+    return () => window.removeEventListener('dev-toolbox-open-settings', onOpenSettings);
+  }, []);
 
   useEffect(() => {
     if (window.electronAPI) {
@@ -172,6 +189,13 @@ function AppContent() {
         return;
       }
 
+      if (e.key === ',') {
+        e.preventDefault();
+        setSettingsTab('themes');
+        setSettingsOpen((open) => !open);
+        return;
+      }
+
       // Cmd/Ctrl + 0..8 quick navigation
       if (/^[0-8]$/.test(e.key) && !e.shiftKey && !e.altKey) {
         const target = TOOL_ITEMS.find((t) => t.shortcut === e.key);
@@ -192,7 +216,13 @@ function AppContent() {
 
   return (
     <div className="app">
-      <Sidebar onOpenCommandPalette={() => setCmdOpen(true)} />
+      <Sidebar
+        onOpenCommandPalette={() => setCmdOpen(true)}
+        onOpenSettings={(tab = 'themes') => {
+          setSettingsTab(tab);
+          setSettingsOpen(true);
+        }}
+      />
       <main className={`main-content${isNoPadding ? ' main-content--no-padding' : ''}`}>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -213,6 +243,11 @@ function AppContent() {
           navigate(path);
           setCmdOpen(false);
         }}
+      />
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        onClose={() => setSettingsOpen(false)}
       />
     </div>
   );

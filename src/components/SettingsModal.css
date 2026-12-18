@@ -1,0 +1,545 @@
+/* ═══════════════════════════════════════════════════════════
+   SETTINGS MODAL (THEMES GALLERY, ACCOUNT & GIT SYNC)
+   ═══════════════════════════════════════════════════════════ */
+.stg-backdrop {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(4px);
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  left: 0;
+  padding: 20px;
+  position: fixed;
+  right: 0;
+  top: 0;
+  z-index: 1200;
+}
+
+.stg-dialog {
+  background: var(--bg-surface, #151821);
+  border: 1px solid var(--border-default, rgba(255, 255, 255, 0.12));
+  border-radius: 12px;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+  color: var(--text-primary, #eef1f7);
+  display: flex;
+  height: min(680px, 88vh);
+  max-width: 940px;
+  overflow: hidden;
+  width: 100%;
+}
+
+/* Left nav rail */
+.stg-nav {
+  background: var(--bg-base, #0f1117);
+  border-right: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  padding: 16px 10px;
+  width: 210px;
+}
+
+.stg-nav-title {
+  color: var(--text-muted, #677189);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  margin-bottom: 10px;
+  padding: 0 10px;
+  text-transform: uppercase;
+}
+
+.stg-nav-item {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--text-secondary, #9ba5bc);
+  cursor: pointer;
+  display: flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 9px;
+  margin-bottom: 3px;
+  padding: 8px 10px;
+  text-align: left;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+  width: 100%;
+}
+
+.stg-nav-item:hover {
+  background: var(--bg-elevated, #1c202c);
+  color: var(--text-primary, #eef1f7);
+}
+
+.stg-nav-item.active {
+  background: var(--accent-warm-soft, rgba(232, 149, 95, 0.14));
+  border-color: rgba(232, 149, 95, 0.35);
+  color: var(--accent-warm, #e8955f);
+  font-weight: 600;
+}
+
+.stg-nav-badge {
+  background: var(--bg-elevated, #1c202c);
+  border-radius: 999px;
+  color: var(--text-secondary, #9ba5bc);
+  font-size: 10px;
+  font-weight: 600;
+  margin-left: auto;
+  padding: 1px 6px;
+}
+
+.stg-nav-footer {
+  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  margin-top: auto;
+  padding-top: 10px;
+}
+
+.stg-acct-mini {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+}
+
+.stg-avatar {
+  align-items: center;
+  background: var(--accent-warm-soft, rgba(232, 149, 95, 0.18));
+  border: 1px solid var(--accent-warm, #e8955f);
+  border-radius: 50%;
+  color: var(--accent-warm, #e8955f);
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+
+.stg-avatar--lg {
+  font-size: 16px;
+  height: 44px;
+  width: 44px;
+}
+
+.stg-acct-mini-info {
+  min-width: 0;
+}
+
+.stg-acct-mini-name {
+  color: var(--text-primary, #eef1f7);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stg-acct-mini-role {
+  color: var(--text-muted, #677189);
+  font-size: 10.5px;
+}
+
+/* Main content area */
+.stg-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.stg-header {
+  align-items: center;
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-between;
+  padding: 14px 20px;
+}
+
+.stg-header h2 {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.stg-header-sub {
+  color: var(--text-secondary, #9ba5bc);
+  font-size: 12px;
+  margin: 2px 0 0;
+}
+
+.stg-close-btn {
+  background: transparent;
+  border: 1px solid var(--border-default, rgba(255, 255, 255, 0.14));
+  border-radius: 6px;
+  color: var(--text-secondary, #9ba5bc);
+  cursor: pointer;
+  font-size: 14px;
+  height: 28px;
+  width: 28px;
+}
+.stg-close-btn:hover {
+  background: var(--bg-elevated, #1c202c);
+  color: var(--text-primary, #eef1f7);
+}
+
+.stg-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px 24px;
+}
+
+/* ── Themes Gallery (Insomnia-inspired miniature previews) ── */
+.stg-theme-filters {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.stg-filter-pill {
+  background: var(--bg-elevated, #1c202c);
+  border: 1px solid var(--border-default, rgba(255, 255, 255, 0.1));
+  border-radius: 999px;
+  color: var(--text-secondary, #9ba5bc);
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+}
+
+.stg-filter-pill.active {
+  background: var(--accent-warm-soft, rgba(232, 149, 95, 0.16));
+  border-color: var(--accent-warm, #e8955f);
+  color: var(--accent-warm, #e8955f);
+}
+
+.stg-theme-grid {
+  display: grid;
+  gap: 16px 14px;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+}
+
+.stg-theme-card {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0;
+  text-align: center;
+}
+
+.stg-theme-name {
+  color: var(--text-primary, #eef1f7);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.stg-theme-thumb {
+  border: 2px solid var(--border-default, rgba(255, 255, 255, 0.14));
+  border-radius: 8px;
+  display: flex;
+  height: 76px;
+  overflow: hidden;
+  position: relative;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.stg-theme-card:hover .stg-theme-thumb {
+  border-color: var(--border-strong, rgba(255, 255, 255, 0.32));
+  transform: translateY(-1px);
+}
+
+.stg-theme-card.active .stg-theme-thumb {
+  border-color: #a78bfa;
+  box-shadow: 0 0 0 2px rgba(167, 139, 250, 0.35);
+}
+
+.stg-thumb-sb {
+  border-right: 1px solid rgba(128, 128, 128, 0.18);
+  height: 100%;
+  width: 26%;
+}
+
+.stg-thumb-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  position: relative;
+}
+
+.stg-thumb-top {
+  align-items: center;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
+  display: flex;
+  height: 16px;
+  justify-content: center;
+}
+
+.stg-thumb-accent {
+  border-radius: 2px;
+  height: 7px;
+  width: 14px;
+}
+
+.stg-thumb-body {
+  align-items: flex-end;
+  display: flex;
+  flex: 1;
+  justify-content: flex-end;
+  padding: 6px;
+}
+
+.stg-thumb-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.stg-thumb-dot {
+  border-radius: 1.5px;
+  display: inline-block;
+  height: 6px;
+  width: 6px;
+}
+
+/* ── Account Management & Git Sync Cards ── */
+.stg-card {
+  background: var(--bg-base, #0f1117);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-radius: 10px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+}
+
+.stg-card-title {
+  align-items: center;
+  display: flex;
+  font-size: 13.5px;
+  font-weight: 700;
+  gap: 8px;
+  justify-content: space-between;
+  margin: 0 0 10px;
+}
+
+.stg-acct-banner {
+  align-items: center;
+  display: flex;
+  gap: 14px;
+  justify-content: space-between;
+}
+
+.stg-acct-banner-left {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+}
+
+.stg-status-pill {
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+}
+.stg-status-pill--guest {
+  background: rgba(148, 163, 184, 0.15);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: var(--text-secondary, #cbd5e1);
+}
+.stg-status-pill--ok {
+  background: rgba(52, 211, 153, 0.15);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  color: #34d399;
+}
+
+.stg-form-grid {
+  display: grid;
+  gap: 10px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.stg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.stg-field label {
+  color: var(--text-secondary, #9ba5bc);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.stg-field input,
+.stg-field select {
+  background: var(--bg-input, #11141c);
+  border: 1px solid var(--border-default, rgba(255, 255, 255, 0.14));
+  border-radius: 6px;
+  color: var(--text-primary, #eef1f7);
+  font-size: 12.5px;
+  padding: 7px 10px;
+}
+
+.stg-field input:focus,
+.stg-field select:focus {
+  border-color: var(--accent-warm, #e8955f);
+  outline: none;
+}
+
+.stg-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stg-callout {
+  background: var(--accent-warm-soft, rgba(232, 149, 95, 0.1));
+  border-left: 3px solid var(--accent-warm, #e8955f);
+  border-radius: 6px;
+  color: var(--text-secondary, #cbd5e1);
+  font-size: 12px;
+  line-height: 1.5;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+}
+
+.stg-toast {
+  background: rgba(52, 211, 153, 0.15);
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  border-radius: 6px;
+  color: #34d399;
+  font-size: 12px;
+  margin-bottom: 12px;
+  padding: 8px 11px;
+}
+
+.stg-err {
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  border-radius: 6px;
+  color: #fca5a5;
+  font-size: 12px;
+  margin-bottom: 12px;
+  padding: 8px 11px;
+}
+
+/* Git Sync specific styles */
+.stg-git-changes {
+  background: var(--bg-surface, #151821);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-radius: 6px;
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.stg-git-change-row {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  padding: 3px 10px;
+}
+
+.stg-git-code {
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+  min-width: 22px;
+  padding: 1px 4px;
+  text-align: center;
+}
+.stg-git-code--M { background: rgba(251, 191, 36, 0.18); color: #fbbf24; }
+.stg-git-code--A,
+.stg-git-code--U { background: rgba(52, 211, 153, 0.18); color: #34d399; }
+.stg-git-code--D { background: rgba(248, 113, 113, 0.18); color: #f87171; }
+
+.stg-git-log {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.stg-git-commit {
+  align-items: center;
+  background: var(--bg-surface, #151821);
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.06));
+  border-radius: 5px;
+  display: flex;
+  font-size: 11.5px;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 6px 10px;
+}
+
+.stg-git-hash {
+  color: var(--accent-warm, #e8955f);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.stg-git-msg {
+  color: var(--text-primary, #eef1f7);
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stg-git-meta {
+  color: var(--text-muted, #677189);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Left Sidebar Bottom Settings Footer (API Tester & Notes) */
+.apt-sb-footer {
+  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 2px;
+  margin-top: auto;
+  padding: 8px;
+}
+
+.apt-sb-footer-btn {
+  align-items: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary, #cbd5e1);
+  cursor: pointer;
+  display: flex;
+  font-size: 12.5px;
+  font-weight: 500;
+  gap: 9px;
+  padding: 7px 9px;
+  text-align: left;
+  transition: background 0.14s ease, color 0.14s ease;
+  width: 100%;
+}
+
+.apt-sb-footer-btn:hover {
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.06));
+  color: var(--text-primary, #eef1f7);
+}
+
+.apt-sb-footer-badge {
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.08));
+  border-radius: 999px;
+  color: var(--text-muted, #94a3b8);
+  font-size: 10px;
+  font-weight: 600;
+  margin-left: auto;
+  padding: 1px 6px;
+}

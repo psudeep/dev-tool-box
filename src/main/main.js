@@ -4,6 +4,7 @@ const fs = require('fs');
 const zlib = require('zlib');
 const { createUpdater } = require('./updater');
 const { createWorkspaceStore } = require('./store');
+const gitSync = require('./gitSync');
 
 const isDev = !app.isPackaged;
 
@@ -334,6 +335,42 @@ ipcMain.handle('store-remove', (_event, key) => {
 });
 ipcMain.handle('open-data-folder', () => {
   return workspaceStore ? shell.openPath(workspaceStore.getDataDir()) : '';
+});
+
+// Git Sync IPC handlers
+ipcMain.handle('git-check', () => gitSync.checkGitAvailable());
+ipcMain.handle('git-pick-directory', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory', 'createDirectory'],
+    title: 'Select Local Git Repository Folder',
+  });
+  return res.canceled ? null : res.filePaths[0] || null;
+});
+ipcMain.handle('git-clone', (_event, opts) => gitSync.cloneRepo(opts || {}));
+ipcMain.handle('git-inspect', (_event, repoPath) => gitSync.inspectRepo(repoPath));
+ipcMain.handle('git-export-workspace', (_event, opts) => {
+  const workspaceData = workspaceStore ? workspaceStore.getAll() : {};
+  return gitSync.exportWorkspaceToRepo({
+    repoPath: opts?.repoPath,
+    format: opts?.format || 'yaml',
+    includeNotes: opts?.includeNotes !== false,
+    workspaceData,
+  });
+});
+ipcMain.handle('git-import-workspace', (_event, repoPath) => {
+  return gitSync.importRepoToWorkspace({ repoPath, workspaceStore });
+});
+ipcMain.handle('git-create-branch', (_event, opts) => gitSync.createBranch(opts || {}));
+ipcMain.handle('git-checkout-branch', (_event, opts) => gitSync.checkoutBranch(opts || {}));
+ipcMain.handle('git-merge-branch', (_event, opts) => gitSync.mergeBranch(opts || {}));
+ipcMain.handle('git-commit', (_event, opts) => gitSync.commitChanges(opts || {}));
+ipcMain.handle('git-pull', (_event, opts) => gitSync.pullRepo(opts || {}));
+ipcMain.handle('git-push', (_event, opts) => gitSync.pushRepo(opts || {}));
+ipcMain.handle('git-open-folder', (_event, repoPath) => {
+  if (typeof repoPath === 'string' && repoPath && fs.existsSync(repoPath)) {
+    return shell.openPath(repoPath);
+  }
+  return '';
 });
 
 function decompressBody(buffer, encoding) {

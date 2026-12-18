@@ -54,6 +54,19 @@ window.electronAPI = {
   storeSet: jest.fn(() => Promise.resolve(true)),
   storeRemove: jest.fn(() => Promise.resolve(true)),
   openDataFolder: jest.fn(() => Promise.resolve('')),
+  gitCheck: jest.fn(() => Promise.resolve({ available: true, version: 'git version 2.40.0' })),
+  gitPickDirectory: jest.fn(() => Promise.resolve(null)),
+  gitClone: jest.fn(() => Promise.resolve({ ok: true })),
+  gitInspect: jest.fn(() => Promise.resolve({ ok: false, isGitRepo: false })),
+  gitExportWorkspace: jest.fn(() => Promise.resolve({ ok: true, counts: { collections: 0, environments: 0, notes: 0 } })),
+  gitImportWorkspace: jest.fn(() => Promise.resolve({ ok: true, counts: { collections: 0, environments: 0, notes: 0 }, data: {} })),
+  gitCreateBranch: jest.fn(() => Promise.resolve({ ok: true })),
+  gitCheckoutBranch: jest.fn(() => Promise.resolve({ ok: true })),
+  gitMergeBranch: jest.fn(() => Promise.resolve({ ok: true })),
+  gitCommit: jest.fn(() => Promise.resolve({ ok: true })),
+  gitPull: jest.fn(() => Promise.resolve({ ok: true })),
+  gitPush: jest.fn(() => Promise.resolve({ ok: true })),
+  gitOpenFolder: jest.fn(() => Promise.resolve('')),
   onNavigateTo: jest.fn(),
   onMenuNew: jest.fn(),
   onMenuOpen: jest.fn(),
@@ -71,3 +84,16 @@ Object.assign(navigator, {
 // Mock URL blob helpers
 global.URL.createObjectURL = jest.fn(() => 'mocked-url');
 global.URL.revokeObjectURL = jest.fn();
+
+
+// Mock Mermaid SVG rendering in JSDOM tests (plain functions so CRA resetMocks preserves them)
+jest.mock('mermaid', () => ({
+  __esModule: true,
+  default: {
+    initialize: () => {},
+    render: (id, code) =>
+      Promise.resolve({
+        svg: `<svg data-testid="mermaid-svg" id="${id}"><text>${String(code || '').slice(0, 80)}</text></svg>`,
+      }),
+  },
+}));

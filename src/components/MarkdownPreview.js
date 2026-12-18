@@ -5,6 +5,8 @@ import { html } from '@codemirror/lang-html';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
+import MarkdownWithMermaid from './MarkdownWithMermaid';
+import { MERMAID_TEMPLATES } from '../utils/collectionReadme';
 
 const SAMPLE_MARKDOWN = `# Dev Toolbox — Markdown Preview
 
@@ -31,7 +33,17 @@ console.log(greet('Developer'));
 
 - [x] Real-time split view
 - [x] Word count & reading time
+- [x] Mermaid workflow diagrams
 - [ ] Export polished HTML
+
+## Mermaid Workflow Diagram
+
+\`\`\`mermaid
+flowchart LR
+    Client[Client / QA] --> Auth[POST /auth/token]
+    Auth --> API[Protected APIs]
+    API --> Resp[200 OK JSON]
+\`\`\`
 
 > Tip: Switch between **Split**, **Markdown**, **Preview**, and **HTML Source** modes in the toolbar above.
 `;
@@ -151,6 +163,14 @@ ${htmlOutput}
         <div className="tool-toolbar-group">
           <button
             className="btn btn-secondary btn-sm"
+            onClick={() =>
+              setMarkdownInput((prev) => `${(prev || '').trimEnd()}\n\n${MERMAID_TEMPLATES.sequence}\n`)
+            }
+          >
+            + Mermaid
+          </button>
+          <button
+            className="btn btn-secondary btn-sm"
             onClick={() => setMarkdownInput(SAMPLE_MARKDOWN)}
           >
             Load Sample
@@ -196,13 +216,12 @@ ${htmlOutput}
 
           <div className="split-panel">
             <div className="split-panel-header">
-              <span>HTML Preview</span>
+              <span>HTML &amp; Mermaid Preview</span>
             </div>
             <div className="split-panel-content">
-              <div
-                className={previewClass}
-                dangerouslySetInnerHTML={{ __html: htmlOutput }}
-              />
+              <div className={previewClass}>
+                <MarkdownWithMermaid markdown={markdownInput} />
+              </div>
             </div>
           </div>
         </div>
@@ -229,14 +248,12 @@ ${htmlOutput}
       {previewMode === 'preview' && (
         <div className="split-panel">
           <div className="split-panel-header">
-            <span>HTML Preview</span>
+            <span>HTML &amp; Mermaid Preview</span>
           </div>
           <div className="split-panel-content">
-            <div
-              className={previewClass}
-              style={{ height: '600px' }}
-              dangerouslySetInnerHTML={{ __html: htmlOutput }}
-            />
+            <div className={previewClass} style={{ height: '600px' }}>
+              <MarkdownWithMermaid markdown={markdownInput} />
+            </div>
           </div>
         </div>
       )}

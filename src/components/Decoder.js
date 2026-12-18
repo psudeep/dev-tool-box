@@ -1,7 +1,29 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import CodeMirror from '@uiw/react-codemirror';
 import { json } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
+
+function DecoderRouterBridge({ onReceiveJwt, onNavigateReady }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const lastTokenRef = useRef(null);
+
+  useEffect(() => {
+    onNavigateReady(navigate);
+    return () => onNavigateReady(null);
+  }, [navigate, onNavigateReady]);
+
+  useEffect(() => {
+    const state = location.state;
+    if (state?.jwtToken && state.jwtToken !== lastTokenRef.current) {
+      lastTokenRef.current = state.jwtToken;
+      onReceiveJwt(state.jwtToken, state.sourceLabel || '', state.from || '');
+    }
+  }, [location.state, onReceiveJwt]);
+
+  return null;
+}
 
 const encodeBase64Utf8 = (str) => {
   const bytes = new TextEncoder().encode(str);
@@ -34,6 +56,9 @@ const formatEpoch = (sec) => {
 };
 
 const Decoder = () => {
+  const inRouter = useInRouterContext();
+  const navigateRef = useRef(null);
+  const [handoffInfo, setHandoffInfo] = useState(null);
   const [input, setInput] = useState('');
   const [output, setOutput] = useState('');
   const [error, setError] = useState('');
@@ -46,6 +71,10 @@ const Decoder = () => {
     meta: null,
   });
   const [copiedKey, setCopiedKey] = useState('');
+
+  const handleNavigateReady = useCallback((navFn) => {
+    navigateRef.current = navFn;
+  }, []);
 
   const triggerCopy = (text, key) => {
     if (!text) return;
@@ -81,9 +110,9 @@ const Decoder = () => {
     }
   };
 
-  const decodeJWT = (value = input) => {
+  const decodeJWT = useCallback((value) => {
     try {
-      const trimmed = value.trim();
+      const trimmed = (value ?? '').trim();
       const parts = trimmed.split('.');
       if (parts.length !== 3) {
         throw new Error('JWT must have 3 dot-separated parts (header.payload.signature)');
@@ -115,7 +144,33 @@ const Decoder = () => {
       setOutput('');
       setJwtParts({ header: '', payload: '', signature: '', meta: null });
     }
-  };
+  }, []);
+
+  const handleReceiveJwt = useCallback(
+    (token, sourceLabel, from) => {
+      setActiveTab('jwt');
+      setInput(token);
+      decodeJWT(token);
+      setHandoffInfo({ sourceLabel, from });
+    },
+    [decodeJWT]
+  );
+
+  // Also check sessionStorage handoff for non-state navigations
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem('dev-toolbox-jwt-handoff');
+      if (raw) {
+        sessionStorage.removeItem('dev-toolbox-jwt-handoff');
+        const parsed = JSON.parse(raw);
+        if (parsed?.jwtToken) {
+          handleReceiveJwt(parsed.jwtToken, parsed.sourceLabel || '', parsed.from || '');
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [handleReceiveJwt]);
 
   const clearAll = () => {
     setInput('');
@@ -133,7 +188,7 @@ const Decoder = () => {
       }
       decodeBase64();
     } else {
-      decodeJWT();
+      decodeJWT(input);
     }
   };
 
@@ -154,6 +209,12 @@ const Decoder = () => {
 
   return (
     <div className="tool-container">
+      {inRouter && (
+        <DecoderRouterBridge
+          onReceiveJwt={handleReceiveJwt}
+          onNavigateReady={handleNavigateReady}
+        />
+      )}
       <div className="tool-header">
         <div className="tool-header-info">
           <h1 className="tool-title">Base64 & JWT Decoder</h1>
@@ -162,6 +223,16 @@ const Decoder = () => {
           </p>
         </div>
         <div className="tool-header-actions">
+          {handoffInfo?.from && navigateRef.current && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => navigateRef.current(handoffInfo.from)}
+            >
+              ← Back to API Tester
+              {handoffInfo.sourceLabel ? ` (${handoffInfo.sourceLabel})` : ''}
+            </button>
+          )}
           <label className="toggle-label">
             <input
               type="checkbox"

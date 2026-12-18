@@ -387,3 +387,232 @@ textarea.form-control {
 .gap-1 { gap: 6px; }
 .gap-2 { gap: 10px; }
 .gap-3 { gap: 16px; }
+
+
+/* ═══════════════════════════════════════════════════════════
+   THEME ADAPTATIONS (LIGHT & ACCENT SIDEBAR THEMES)
+   ═══════════════════════════════════════════════════════════ */
+[data-theme-mode='light'] ::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 42, 0.18);
+}
+[data-theme-mode='light'] ::-webkit-scrollbar-thumb:hover {
+  background: rgba(15, 23, 42, 0.32);
+}
+
+[data-theme-mode='light'] .apt-tabbar,
+[data-theme-mode='light'] .apt-crumb-bar,
+[data-theme-mode='light'] .apt-url-bar,
+[data-theme-mode='light'] .apt-req-tabs,
+[data-theme-mode='light'] .apt-resp-bar,
+[data-theme-mode='light'] .apt-diff-toolbar,
+[data-theme-mode='light'] .apt-diff-summary,
+[data-theme-mode='light'] .apt-diff-col-hdrs,
+[data-theme-mode='light'] .apt-lt-config,
+[data-theme-mode='light'] .apt-lt-kpi,
+[data-theme-mode='light'] .apt-lt-card,
+[data-theme-mode='light'] .apt-jwt-resp-strip {
+  background: var(--bg-elevated) !important;
+  border-color: var(--border-default) !important;
+  color: var(--text-primary);
+}
+
+[data-theme-mode='light'] .apt-diff,
+[data-theme-mode='light'] .apt-lt,
+[data-theme-mode='light'] .apt-req-body,
+[data-theme-mode='light'] .apt-resp-body,
+[data-theme-mode='light'] .apt-saved-list {
+  background: var(--bg-surface) !important;
+  color: var(--text-primary);
+}
+
+[data-theme-mode='light'] .apt-url-input,
+[data-theme-mode='light'] .apt-field,
+[data-theme-mode='light'] .apt-env-sel,
+[data-theme-mode='light'] .apt-diff-picker select,
+[data-theme-mode='light'] .apt-lt-field input,
+[data-theme-mode='light'] .apt-lt-field select,
+[data-theme-mode='light'] .apt-kv-inp,
+[data-theme-mode='light'] .apt-modal {
+  background: var(--bg-input) !important;
+  border-color: var(--border-default) !important;
+  color: var(--text-primary) !important;
+}
+
+[data-theme-mode='light'] .apt-tab,
+[data-theme-mode='light'] .apt-rtab,
+[data-theme-mode='light'] .apt-req-n,
+[data-theme-mode='light'] .apt-col-name,
+[data-theme-mode='light'] .apt-diff-code,
+[data-theme-mode='light'] .apt-hist-url,
+[data-theme-mode='light'] .apt-lt-kpi-val,
+[data-theme-mode='light'] .apt-lt-exec-text {
+  color: var(--text-primary) !important;
+}
+
+[data-theme-mode='light'] .apt-tab.active,
+[data-theme-mode='light'] .apt-req--active,
+[data-theme-mode='light'] .apt-req:hover,
+[data-theme-mode='light'] .apt-col-hdr:hover {
+  background: var(--bg-elevated-hover) !important;
+}
+
+[data-theme-mode='light'] .apt-sb-resizer {
+  background: var(--border-subtle);
+}
+
+/* Purple theme: signature purple sidebar like Insomnia Purple */
+[data-theme='purple'] .apt-sidebar,
+[data-theme='purple'] .notes-sidebar {
+  background: #5b4fb9 !important;
+  color: #f5f3ff !important;
+}
+[data-theme='purple'] .apt-sidebar *,
+[data-theme='purple'] .notes-sidebar * {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+[data-theme='purple'] .apt-sidebar .apt-req-n,
+[data-theme='purple'] .apt-sidebar .apt-col-name,
+[data-theme='purple'] .apt-sidebar .apt-sb-head,
+[data-theme='purple'] .apt-sidebar .apt-sb-footer-btn,
+[data-theme='purple'] .notes-sidebar .notes-sidebar-title,
+[data-theme='purple'] .notes-sidebar .notes-item-title,
+[data-theme='purple'] .notes-sidebar .apt-sb-footer-btn {
+  color: #f5f3ff !important;
+}
+
+
+/* ═══════════════════════════════════════════════════════════
+   MARKDOWN + MERMAID DIAGRAM RENDERER
+   ═══════════════════════════════════════════════════════════ */
+.md-mermaid-doc {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+.md-mermaid-chunk h1 {
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 21px;
+  margin: 0 0 12px;
+  padding-bottom: 8px;
+}
+.md-mermaid-chunk h2 {
+  font-size: 15.5px;
+  margin: 20px 0 8px;
+}
+.md-mermaid-chunk h3 {
+  font-size: 13.5px;
+  margin: 16px 0 6px;
+}
+.md-mermaid-chunk table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin: 10px 0 16px;
+  width: 100%;
+}
+.md-mermaid-chunk th,
+.md-mermaid-chunk td {
+  border: 1px solid var(--border-default);
+  padding: 7px 10px;
+  text-align: left;
+}
+.md-mermaid-chunk th {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.md-mermaid-chunk code {
+  background: var(--bg-elevated);
+  border-radius: 4px;
+  color: var(--accent-warm);
+  font-size: 12px;
+  padding: 2px 5px;
+}
+.md-mermaid-chunk pre {
+  background: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: 7px;
+  overflow-x: auto;
+  padding: 12px;
+}
+.md-mermaid-chunk pre code {
+  background: transparent;
+  color: var(--text-primary);
+  padding: 0;
+}
+.md-mermaid-chunk blockquote {
+  border-left: 3px solid var(--accent-warm);
+  color: var(--text-secondary);
+  margin: 12px 0;
+  padding: 4px 14px;
+}
+
+.mmd-block {
+  background: var(--bg-base);
+  border: 1px solid var(--border-default);
+  border-radius: 9px;
+  margin: 14px 0;
+  overflow: hidden;
+}
+.mmd-toolbar {
+  align-items: center;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 11px;
+}
+.mmd-badge {
+  color: var(--accent-warm);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+.mmd-actions {
+  display: flex;
+  gap: 6px;
+}
+.mmd-btn {
+  background: transparent;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 2px 8px;
+}
+.mmd-btn:hover {
+  border-color: var(--accent-warm);
+  color: var(--text-primary);
+}
+.mmd-canvas {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  padding: 16px;
+}
+.mmd-canvas svg {
+  height: auto;
+  max-width: 100%;
+}
+.mmd-loading {
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 18px;
+  text-align: center;
+}
+.mmd-error {
+  color: var(--accent-danger);
+  font-size: 12px;
+  padding: 12px 14px;
+}
+.mmd-src {
+  background: rgba(0, 0, 0, 0.25);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  margin: 0;
+  overflow-x: auto;
+  padding: 10px 12px;
+}

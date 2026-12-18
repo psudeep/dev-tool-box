@@ -45,6 +45,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
   storeRemove: (key) => ipcRenderer.invoke('store-remove', key),
   openDataFolder: () => ipcRenderer.invoke('open-data-folder'),
 
+  // Built-in Git Sync client (YAML / JSON repository sync)
+  gitCheck: () => ipcRenderer.invoke('git-check'),
+  gitPickDirectory: () => ipcRenderer.invoke('git-pick-directory'),
+  gitClone: (opts) => ipcRenderer.invoke('git-clone', opts),
+  gitInspect: (repoPath) => ipcRenderer.invoke('git-inspect', repoPath),
+  gitExportWorkspace: (opts) => ipcRenderer.invoke('git-export-workspace', opts),
+  gitImportWorkspace: (repoPath) => ipcRenderer.invoke('git-import-workspace', repoPath),
+  gitCreateBranch: (opts) => ipcRenderer.invoke('git-create-branch', opts),
+  gitCheckoutBranch: (opts) => ipcRenderer.invoke('git-checkout-branch', opts),
+  gitMergeBranch: (opts) => ipcRenderer.invoke('git-merge-branch', opts),
+  gitCommit: (opts) => ipcRenderer.invoke('git-commit', opts),
+  gitPull: (opts) => ipcRenderer.invoke('git-pull', opts),
+  gitPush: (opts) => ipcRenderer.invoke('git-push', opts),
+  gitOpenFolder: (repoPath) => ipcRenderer.invoke('git-open-folder', repoPath),
+
   // Cleanup listeners
   removeAllListeners: (channel) => {
     ipcRenderer.removeAllListeners(channel);
