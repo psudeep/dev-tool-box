@@ -1,0 +1,38 @@
+{
+  "name": "dev-toolbox",
+  "version": "1.0.1",
+  "description": "CLI installer and launcher for Dev Toolbox — offline-first desktop developer utilities (API Tester, JSON Repair, JWT Decoder, Regex, Notes, and more)",
+  "keywords": [
+    "dev-toolbox",
+    "developer-tools",
+    "api-tester",
+    "postman-alternative",
+    "json-formatter",
+    "jwt-decoder",
+    "regex-tester",
+    "curl-converter",
+    "electron",
+    "desktop"
+  ],
+  "homepage": "https://github.com/psudeep/dev-tool-box#readme",
+  "bugs": {
+    "url": "https://github.com/psudeep/dev-tool-box/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/psudeep/dev-tool-box.git",
+    "directory": "cli"
+  },
+  "license": "MIT",
+  "author": "Prashant Sudeep",
+  "bin": {
+    "dev-toolbox": "./bin/dev-toolbox.js"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

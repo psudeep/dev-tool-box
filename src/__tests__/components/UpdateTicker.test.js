@@ -29,6 +29,13 @@ describe('updater helpers', () => {
 
     expect(selectAssetForPlatform(assets, 'darwin', 'arm64').name).toBe('Dev-Toolbox-1.1.0-arm64.zip');
     expect(selectAssetForPlatform(assets, 'darwin', 'x64').name).toBe('Dev-Toolbox-1.1.0-x64.zip');
+
+    const winAssets = [
+      { name: 'Dev-Toolbox-1.1.0-Setup-x64.exe', browser_download_url: 'https://example.com/setup.exe' },
+      { name: 'Dev-Toolbox-1.1.0-x64.AppImage', browser_download_url: 'https://example.com/app.AppImage' },
+    ];
+    expect(selectAssetForPlatform(winAssets, 'win32', 'x64').name).toBe('Dev-Toolbox-1.1.0-Setup-x64.exe');
+    expect(selectAssetForPlatform(winAssets, 'linux', 'x64').name).toBe('Dev-Toolbox-1.1.0-x64.AppImage');
   });
 
   test('resolveRunningMacAppPath resolves packaged .app bundle and skips dev binary', () => {

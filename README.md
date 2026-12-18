@@ -83,23 +83,39 @@ dev-toolbox/
 └── README.md              # This file
 ```
 
-## 🚀 Install & Update on macOS
+## 🚀 Install & Update (macOS, Windows & Linux)
 
-### One-Line Install (Any MacBook — Apple Silicon & Intel)
+### Option 1: Install via npm (macOS, Windows & Linux)
+```bash
+npm install -g dev-toolbox
+dev-toolbox            # Installs the latest native app for your OS & launches it
+dev-toolbox --update   # Updates to the latest GitHub Release
+```
+Or run directly without global install:
+```bash
+npx dev-toolbox
+```
+
+### Option 2: One-Line macOS Installer (Apple Silicon & Intel)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/psudeep/dev-tool-box/main/scripts/install.sh | bash
 ```
-This downloads the latest release for your CPU architecture (`arm64` or `x64`), installs **Dev Toolbox.app** into `/Applications`, clears macOS quarantine, and installs the `dev-toolbox` CLI helper.
+Downloads the matching `arm64` or `x64` release, installs **Dev Toolbox.app** into `/Applications`, clears macOS quarantine, and installs the `dev-toolbox` CLI helper.
 
-### Update to Latest Version
-- **In-App Auto-Update Ticker**: When a new GitHub Release is published, Dev Toolbox downloads it in the background and displays a **`Restart to Update`** pill in the top toolbar — click it to atomically update and relaunch. You can also trigger a check anytime via **Dev Toolbox → Check for Updates…** or clicking the version pill (`v1.0.0`).
+### Option 3: One-Line Windows Installer (PowerShell)
+```powershell
+irm https://raw.githubusercontent.com/psudeep/dev-tool-box/main/scripts/install.ps1 | iex
+```
+Downloads the latest Windows `x64` NSIS installer from GitHub Releases and installs **Dev Toolbox** silently with Desktop & Start Menu shortcuts.
+
+### Option 4: Direct Download
+Download the latest `.dmg` (macOS), `.exe` (Windows), or `.AppImage`/`.deb` (Linux) directly from [GitHub Releases](https://github.com/psudeep/dev-tool-box/releases).
+
+### Updating Dev Toolbox
+- **In-App Auto-Update Ticker (macOS & Windows)**: When a new GitHub Release is published, Dev Toolbox downloads it in the background and displays a **`Restart to Update`** pill in the top toolbar — click it to update and relaunch automatically. You can also check anytime via **Check for Updates…** or clicking the version pill (`v1.0.1`).
 - **Terminal Update Command**:
   ```bash
   dev-toolbox --update
-  ```
-  Or directly via curl:
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/psudeep/dev-tool-box/main/scripts/install.sh | bash -s -- --update
   ```
 - **Uninstall**:
   ```bash
@@ -107,15 +123,11 @@ This downloads the latest release for your CPU architecture (`arm64` or `x64`), 
   ```
 
 ### Publish a New Release (Maintainers)
-Pushing a `v*` tag triggers `.github/workflows/release.yml` to build and publish signed/ad-hoc macOS `arm64` + `x64` `.dmg` and `.zip` assets to GitHub Releases:
+Pushing a `v*` tag triggers `.github/workflows/release.yml` to build and publish **macOS** (`arm64` + `x64`), **Windows** (`x64`), and **Linux** (`x64`) installers to GitHub Releases (and auto-publishes the `cli/` package to npm if `NPM_TOKEN` is set in repository secrets):
 ```bash
-npm run release:patch   # bumps 1.0.0 -> 1.0.1, tags v1.0.1, pushes tag
-npm run release:minor   # bumps 1.0.0 -> 1.1.0, tags v1.1.0, pushes tag
-```
-Or package a local macOS installer directly into `dist/`:
-```bash
-npm run build:mac-arm64 # Apple Silicon DMG + ZIP
-npm run build:mac       # Both Apple Silicon + Intel DMG + ZIP
+npm run release:patch   # bumps root + cli patch version, tags vX.Y.Z, pushes tag
+npm run release:minor   # bumps root + cli minor version, tags vX.Y.Z, pushes tag
+npm run publish:npm     # manually publish cli/ package to npm (requires `npm login`)
 ```
 
 ## 🛠️ Local Development

@@ -13,10 +13,12 @@
     "build:mac": "npm run build && electron-builder --mac --publish=never",
     "build:mac-arm64": "npm run build && electron-builder --mac --arm64 --publish=never",
     "build:mac-x64": "npm run build && electron-builder --mac --x64 --publish=never",
+    "build:win": "npm run build && electron-builder --win --x64 --publish=never",
     "build-all": "npm run build && electron-builder --mac --win --linux",
-    "release:patch": "npm version patch && git push origin main --follow-tags",
-    "release:minor": "npm version minor && git push origin main --follow-tags",
-    "release:major": "npm version major && git push origin main --follow-tags",
+    "publish:npm": "cd cli && npm publish --access public",
+    "release:patch": "npm version patch --no-git-tag-version && (cd cli && npm version patch --no-git-tag-version) && git add package.json package-lock.json cli/package.json && git commit -m \"chore(release): bump version\" && node -e \"const v=require('./package.json').version; const {execSync}=require('child_process'); execSync('git tag -a v'+v+' -m \\\"Release v'+v+'\\\"', {stdio:'inherit'}); execSync('git push origin main --follow-tags', {stdio:'inherit'});\"",
+    "release:minor": "npm version minor --no-git-tag-version && (cd cli && npm version minor --no-git-tag-version) && git add package.json package-lock.json cli/package.json && git commit -m \"chore(release): bump version\" && node -e \"const v=require('./package.json').version; const {execSync}=require('child_process'); execSync('git tag -a v'+v+' -m \\\"Release v'+v+'\\\"', {stdio:'inherit'}); execSync('git push origin main --follow-tags', {stdio:'inherit'});\"",
+    "release:major": "npm version major --no-git-tag-version && (cd cli && npm version major --no-git-tag-version) && git add package.json package-lock.json cli/package.json && git commit -m \"chore(release): bump version\" && node -e \"const v=require('./package.json').version; const {execSync}=require('child_process'); execSync('git tag -a v'+v+' -m \\\"Release v'+v+'\\\"', {stdio:'inherit'}); execSync('git push origin main --follow-tags', {stdio:'inherit'});\"",
     "test": "react-scripts test",
     "test:e2e": "jest --config=jest.e2e.config.js",
     "eject": "react-scripts eject",
@@ -83,18 +85,28 @@
     },
     "win": {
       "icon": "assets/icon.ico",
+      "artifactName": "Dev-Toolbox-${version}-Setup-${arch}.${ext}",
       "target": [
         {
           "target": "nsis",
           "arch": [
-            "x64",
-            "ia32"
+            "x64"
           ]
         }
       ]
     },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Dev Toolbox",
+      "runAfterFinish": true
+    },
     "linux": {
       "icon": "assets/icon.png",
+      "artifactName": "Dev-Toolbox-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "AppImage",

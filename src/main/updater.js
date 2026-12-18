@@ -259,34 +259,51 @@ function createUpdater({ app, isDev, sendStatus }) {
       return getState();
     }
 
-    const runningMacApp = process.platform === 'darwin' ? resolveRunningMacAppPath() : null;
-    const isZip = /\.zip$/i.test(state.assetName || '');
+    const isMacAuto =
+      process.platform === 'darwin' &&
+      Boolean(resolveRunningMacAppPath()) &&
+      /\.zip$/i.test(state.assetName || '');
+    const isWinAuto =
+      process.platform === 'win32' &&
+      !isDev &&
+      /\.exe$/i.test(state.assetName || '');
 
-    // If not running as a packaged macOS .app with a .zip asset, open release page cleanly
-    if (!runningMacApp || !isZip) {
+    // If not running as a packaged macOS/Windows build with a matching asset, open release page cleanly
+    if (!isMacAuto && !isWinAuto) {
       shell.openExternal(state.releaseUrl || RELEASES_PAGE);
       return getState();
     }
 
     const stageRoot = path.join(os.tmpdir(), `dev-toolbox-update-${state.version}-${Date.now()}`);
-    const zipPath = path.join(stageRoot, state.assetName || 'update.zip');
+    const archivePath = path.join(stageRoot, state.assetName || (isWinAuto ? 'setup.exe' : 'update.zip'));
     const extractDir = path.join(stageRoot, 'extracted');
 
     try {
-      fs.mkdirSync(extractDir, { recursive: true });
+      fs.mkdirSync(isWinAuto ? stageRoot : extractDir, { recursive: true });
       emit({ status: 'downloading', percent: 0, message: '', stageRoot });
 
       await downloadFileWithProgress(
         state.assetUrl,
-        zipPath,
+        archivePath,
         state.currentVersion,
         ({ percent }) => {
           emit({ status: 'downloading', percent });
         }
       );
 
+      if (isWinAuto) {
+        emit({
+          status: 'downloaded',
+          percent: 100,
+          stagedAppPath: archivePath,
+          canAutoInstall: true,
+          message: `Version ${state.version} is ready to install`,
+        });
+        return getState();
+      }
+
       // Extract with macOS ditto so symlinks, frameworks, and bundle metadata remain intact
-      await execFileAsync('ditto', ['-xk', zipPath, extractDir]);
+      await execFileAsync('ditto', ['-xk', archivePath, extractDir]);
 
       // Find the extracted .app bundle
       const entries = fs.readdirSync(extractDir);
@@ -356,7 +373,10 @@ function createUpdater({ app, isDev, sendStatus }) {
 
       const asset = selectAssetForPlatform(release.assets);
       const runningMacApp = process.platform === 'darwin' ? resolveRunningMacAppPath() : null;
-      const canAutoInstall = Boolean(runningMacApp && asset && /\.zip$/i.test(asset.name));
+      const canAutoInstall = Boolean(
+        (runningMacApp && asset && /\.zip$/i.test(asset.name)) ||
+        (process.platform === 'win32' && !isDev && asset && /\.exe$/i.test(asset.name))
+      );
 
       emit({
         status: 'available',
@@ -396,6 +416,21 @@ function createUpdater({ app, isDev, sendStatus }) {
         message: 'Preview complete — in packaged builds this swaps the .app and relaunches',
       });
       return { ok: true, simulated: true };
+    }
+
+    // Windows NSIS silent upgrade + relaunch
+    if (process.platform === 'win32') {
+      if (!state.stagedAppPath || !fs.existsSync(state.stagedAppPath)) {
+        shell.openExternal(state.releaseUrl || RELEASES_PAGE);
+        return { ok: false, openedBrowser: true };
+      }
+      const child = spawn(state.stagedAppPath, ['/S', '--updated'], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+      app.quit();
+      return { ok: true };
     }
 
     const targetAppPath = resolveRunningMacAppPath();
