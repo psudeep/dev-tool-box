@@ -134,7 +134,10 @@
     "markdown-preview",
     "api-tester"
   ],
-  "author": "Your Name",
+  "author": {
+    "name": "Prashant Sudeep",
+    "email": "psudeep@users.noreply.github.com"
+  },
   "license": "MIT",
   "dependencies": {
     "@codemirror/lang-html": "^6.4.6",
