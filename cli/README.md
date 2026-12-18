@@ -1,32 +1,113 @@
-# Dev Toolbox
+<p align="center">
+  <img src="https://raw.githubusercontent.com/psudeep/dev-tool-box/main/public/icon.png" alt="Dev Toolbox Icon" width="84" />
+</p>
 
-Cross-platform CLI installer and launcher for **[Dev Toolbox](https://github.com/psudeep/dev-tool-box)** — an offline-first desktop workbench for developers on **macOS, Windows, and Linux**.
+<h1 align="center">Dev Toolbox</h1>
 
-## Install & Run via npm
+<p align="center">
+  <strong>Offline-first, zero-login desktop developer workbench for macOS, Windows &amp; Linux.</strong><br/>
+  CORS-free API Tester · JSON Auto-Repair · JWT Decoder · cURL Converter · Regex Tester · Color WCAG Picker · Markdown Preview · Rich Notes
+</p>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/dev-toolbox-cli"><img src="https://img.shields.io/npm/v/dev-toolbox-cli.svg?color=e8955f" alt="npm version" /></a>
+  <a href="https://github.com/psudeep/dev-tool-box/releases"><img src="https://img.shields.io/github/v/release/psudeep/dev-tool-box?color=3b82f6" alt="GitHub release" /></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-1c202c" alt="Platforms" />
+  <img src="https://img.shields.io/badge/license-MIT-34d399" alt="MIT License" />
+</p>
+
+---
+
+## Screenshots
+
+### Home Dashboard & Quick Jump (`⌘K`)
+![Dev Toolbox Home Dashboard](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/home.png)
+
+### Postman-Style API Tester (CORS-Free)
+![Dev Toolbox API Tester](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/api-tester.png)
+
+### JSON Formatter, Validator & Auto-Repair
+![Dev Toolbox JSON Formatter](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/json-formatter.png)
+
+### Rich Developer Notes Workspace
+![Dev Toolbox Notes](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/notes.png)
+
+---
+
+## Quick Start (Step-by-Step)
+
+### 1. Install via npm (Recommended — macOS, Windows & Linux)
 ```bash
-# Install globally (works on macOS, Windows, and Linux)
 npm install -g dev-toolbox-cli
-
-# Launch Dev Toolbox (auto-downloads the native desktop app on first run)
-dev-toolbox
-
-# Update to the latest release
-dev-toolbox --update
 ```
 
-Or run directly with `npx`:
+### 2. Launch the Desktop App
+```bash
+dev-toolbox
+```
+On first run, the CLI automatically detects your OS & CPU architecture (`arm64` / `x64`), downloads the latest native release from [GitHub Releases](https://github.com/psudeep/dev-tool-box/releases), installs it, and opens **Dev Toolbox**.
 
+Or try it in one step without installing globally:
 ```bash
 npx dev-toolbox-cli
 ```
 
-## Included Utilities
-1. **API Tester** — CORS-free desktop REST client with Collections, Environments, Postman v2.1 import/export, response caching & snapshots, inline `{{variable}}` editor, and 7-language snippets
-2. **JSON Formatter & Auto-Repair** — Format, minify, sort keys, and auto-fix single quotes, unquoted keys, Python dicts, and backslash-escaped JSON
-3. **Base64 / JWT Decoder** — UTF-8 safe Base64 and JWT claim/expiration inspector
-4. **cURL Converter** — Convert multiline cURL commands to Fetch, Axios, XHR, or Python
-5. **Regex Tester** — Live safe match highlighting and capture groups
-6. **Color Picker** — HEX/RGB/HSL conversion with live WCAG AA/AAA contrast ratios
-7. **Markdown Preview** — Live GFM split preview and HTML export
-8. **Notes** — Rich developer notes workspace with sidebar list, checklists, code blocks, quotes, and typography controls
+### 3. Stay Up to Date
+- **In-App Auto-Update Ticker**: Whenever a new release is published, Dev Toolbox downloads it in the background and shows a **`Restart to Update`** pill in the top toolbar — click it to update and relaunch automatically.
+- **CLI Update Command**:
+  ```bash
+  dev-toolbox --update
+  ```
+
+### 4. Other Commands
+```bash
+dev-toolbox --version     # Show CLI and installed desktop app version
+dev-toolbox --install     # Force-check or reinstall the native app
+dev-toolbox --uninstall   # Remove Dev Toolbox from your machine
+dev-toolbox --help        # Display CLI usage options
+```
+
+---
+
+## Alternative One-Line Native Installers (No Node.js Required)
+
+- **macOS (Apple Silicon & Intel)**:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/psudeep/dev-tool-box/main/scripts/install.sh | bash
+  ```
+- **Windows (PowerShell)**:
+  ```powershell
+  irm https://raw.githubusercontent.com/psudeep/dev-tool-box/main/scripts/install.ps1 | iex
+  ```
+- **Direct Downloads**: Grab `.dmg`, `.exe`, or `.AppImage` installers directly from [GitHub Releases](https://github.com/psudeep/dev-tool-box/releases).
+
+---
+
+## All 8 Built-In Utilities
+
+| Shortcut | Tool | Highlights |
+|----------|------|------------|
+| `⌘1` / `Ctrl+1` | **JSON Formatter & Auto-Repair** | Format, minify, sort keys, validate, and auto-fix single-quoted keys/values, Python dicts (`True`/`False`/`None`), unquoted keys, trailing commas, comments, and backslash-escaped/stringified JSON |
+| `⌘2` / `Ctrl+2` | **Base64 & JWT Decoder** | UTF-8 safe Base64 encode/decode, JWT header/payload/signature breakdown, and live expiration (`exp` / `iat`) status |
+| `⌘3` / `Ctrl+3` | **cURL Converter** | Parse single-line or multiline cURL commands into Fetch, Axios, XHR, or Python (`requests`) |
+| `⌘4` / `Ctrl+4` | **Regex Tester** | Real-time match highlighting, all 6 JS flags, numbered & named capture groups, and presets |
+| `⌘5` / `Ctrl+5` | **Color Picker** | HEX/RGB/HSL conversion, saved palette, and real-time WCAG 2.1 AA/AAA contrast ratios |
+| `⌘6` / `Ctrl+6` | **Markdown Preview** | Live GFM split view, sanitized HTML output, word/reading-time stats, and standalone HTML export |
+| `⌘7` / `Ctrl+7` | **API Tester** | CORS-free desktop HTTP proxy, multi-tab workspace, Collections, Postman v2.1 import/export (with Replace/Copy conflict handling), cURL paste, Environments with inline hover/click `{{variable}}` editor, persistent response caching & Saved Snapshots, and 7-language code snippets |
+| `⌘8` / `Ctrl+8` | **Notes** | Resizable left notes list (search, pin, duplicate) + spacious rich-text page with H1–H4 headings, font family & size controls, bold/italic/underline/strikethrough, interactive checklists, inline code, fenced code blocks, blockquotes, and HTML export |
+
+### Keyboard Shortcuts
+- `⌘K` / `Ctrl+K` — Open **Quick Jump** Command Palette
+- `⌘0` / `Ctrl+0` — Home Dashboard
+- `⌘1`–`⌘8` / `Ctrl+1`–`Ctrl+8` — Jump directly to any tool
+- `⌘↵` / `Ctrl+Enter` — Send active request (in API Tester)
+- `⌘S` / `Ctrl+S` — Save request to collection (in API Tester)
+- `⌘T` / `Ctrl+T` — New request tab (in API Tester)
+
+---
+
+## Privacy & Open Source
+
+- **100% Local**: No login, no telemetry, no cloud sync required — your JSON, tokens, API requests, and notes stay on your machine.
+- **Source Code & Issues**: [github.com/psudeep/dev-tool-box](https://github.com/psudeep/dev-tool-box)
+- **License**: MIT

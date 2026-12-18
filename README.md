@@ -1,54 +1,64 @@
-# Dev Toolbox 🧠
+<p align="center">
+  <img src="https://raw.githubusercontent.com/psudeep/dev-tool-box/main/public/icon.png" alt="Dev Toolbox Icon" width="84" />
+</p>
 
-A comprehensive desktop application for developers featuring essential utilities in one convenient package. Built with Electron and React, it provides a native desktop experience across Windows, macOS, and Linux.
+<h1 align="center">Dev Toolbox</h1>
 
-![Dev Toolbox](https://img.shields.io/badge/version-1.0.0-blue.svg)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)
-![License](https://img.shields.io/badge/license-MIT-green.svg)
+<p align="center">
+  A fast, offline-first desktop developer workbench bundling 8 essential utilities into one native app for macOS, Windows, and Linux.
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dev-toolbox-cli"><img src="https://img.shields.io/npm/v/dev-toolbox-cli.svg?color=e8955f" alt="npm version" /></a>
+  <a href="https://github.com/psudeep/dev-tool-box/releases"><img src="https://img.shields.io/github/v/release/psudeep/dev-tool-box?color=3b82f6" alt="GitHub Release" /></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg" alt="Platform" />
+  <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License" />
+</p>
+
+## 📸 Screenshots
+
+| Home Dashboard (`⌘K` Quick Jump) | API Tester (CORS-Free) |
+|---|---|
+| ![Home Dashboard](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/home.png) | ![API Tester](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/api-tester.png) |
+
+| JSON Formatter & Auto-Repair | Rich Developer Notes |
+|---|---|
+| ![JSON Formatter](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/json-formatter.png) | ![Notes Workspace](https://raw.githubusercontent.com/psudeep/dev-tool-box/main/docs/screenshots/notes.png) |
 
 ## 🛠️ Features
 
-### 📄 JSON Formatter & Validator
-- Format, validate, and beautify JSON data
-- Syntax highlighting and error detection
-- Minification and pretty printing
-- Sample JSON templates
+### 📄 JSON Formatter, Validator & Auto-Repair
+- Format, minify, sort keys, and validate JSON data with syntax highlighting
+- One-click **Fix JSON** for single quotes, unquoted keys, Python dicts (`True`/`False`/`None`), trailing commas, comments, and backslash-escaped/stringified JSON
+- Custom indentation (`2 spaces`, `4 spaces`, `Tab`) and live byte/line stats
 
 ### 🔓 Base64/JWT Decoder
-- Decode Base64 strings
-- JWT token parsing and inspection
-- Header and payload viewing
-- Signature validation display
+- UTF-8 safe Base64 encoding and decoding
+- JWT token auto-detection, header/payload/signature breakdown, and live expiration (`exp` / `iat`) badges
 
 ### 🔄 cURL Converter
-- Convert cURL commands to JavaScript code
-- Support for Fetch API, Axios, and XMLHttpRequest
-- Header and data preservation
-- Multiple output formats
+- Convert single-line or multiline cURL commands to Fetch, Axios, XMLHttpRequest, or Python (`requests`)
+- Preserves headers, Basic Auth, query params, and JSON payloads
 
 ### 🔍 Regex Tester
-- Test regular expressions against sample text
-- Live match highlighting
-- Group capture and named groups
-- Common pattern templates
+- Live safe match highlighting, numbered & named capture groups, all 6 JS flags, and common pattern presets
 
 ### 🎨 Color Picker
-- Visual color picker interface
-- Convert between HEX, RGB, HSL formats
-- Color palette management
-- Accessibility testing
+- Visual color picker with HEX, RGB, RGBA, HSL, and HSLA conversion
+- Live WCAG 2.1 AA/AAA contrast ratio checks and saved palette management
 
 ### 📝 Markdown Preview
-- Real-time Markdown to HTML conversion
-- GitHub Flavored Markdown support
-- Split view and full-screen modes
-- Export to HTML
+- Real-time sanitized GitHub Flavored Markdown conversion with Split, Markdown, Preview, and HTML Source modes
+- Word/character/reading-time stats and standalone HTML export
 
 ### 🌐 API Tester
-- Test REST APIs with custom headers
-- Support for all HTTP methods
-- Request/response history
-- Response time and size tracking
+- CORS-free desktop HTTP proxy with multi-tab editor, Collections, and Postman v2.1 import/export (with Replace vs. Duplicate/Rename conflict handling)
+- Inline hover/click `{{variable}}` editor & quick-add popover, direct cURL paste, header autocomplete, and 7-language code snippets
+- Persistent response caching across tabs/restarts plus bookmarked **Saved Response** snapshots
+
+### 🗒️ Notes Workspace
+- Resizable/collapsible left notes list (search, All/Pinned filters, pin, duplicate, delete) + spacious right rich-text editor
+- Headings (H1–H4), font family & font size controls, bold/italic/underline/strikethrough, interactive checklists, inline code, fenced code blocks, blockquotes, and HTML export
 
 ## 🏗️ Project Structure
 
