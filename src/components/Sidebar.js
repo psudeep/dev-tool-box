@@ -1,5 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import UpdateTicker from './UpdateTicker';
 import './Sidebar.css';
 
 export const TOOL_ITEMS = [
@@ -146,6 +147,8 @@ const Sidebar = ({ onOpenCommandPalette }) => {
       </div>
 
       <div className="topnav-spacer" />
+
+      <UpdateTicker />
 
       <button
         type="button"

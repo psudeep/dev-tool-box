@@ -27,6 +27,12 @@ jest.mock('@codemirror/lang-javascript', () => ({ javascript: () => [] }));
 jest.mock('@codemirror/lang-html', () => ({ html: () => [] }));
 jest.mock('@codemirror/lang-markdown', () => ({ markdown: () => [] }));
 jest.mock('@codemirror/theme-one-dark', () => ({ oneDark: {} }));
+jest.mock('axios', () => ({
+  __esModule: true,
+  default: jest.fn(() =>
+    Promise.resolve({ status: 200, statusText: 'OK', headers: {}, data: {} })
+  ),
+}));
 
 // Mock Electron preload API
 window.electronAPI = {
@@ -36,6 +42,14 @@ window.electronAPI = {
   httpRequest: jest.fn(() =>
     Promise.resolve({ status: 200, statusText: 'OK', headers: {}, data: '{}', error: false })
   ),
+  getUpdateState: jest.fn(() =>
+    Promise.resolve({ status: 'idle', currentVersion: '1.0.0', version: null, percent: 0 })
+  ),
+  checkForUpdates: jest.fn(() => Promise.resolve()),
+  downloadUpdate: jest.fn(() => Promise.resolve()),
+  quitAndInstallUpdate: jest.fn(() => Promise.resolve({ ok: true })),
+  openExternalUrl: jest.fn(() => Promise.resolve()),
+  onUpdateStatus: jest.fn(),
   onNavigateTo: jest.fn(),
   onMenuNew: jest.fn(),
   onMenuOpen: jest.fn(),

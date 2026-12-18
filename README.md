@@ -83,7 +83,42 @@ dev-toolbox/
 └── README.md              # This file
 ```
 
-## 🚀 Getting Started
+## 🚀 Install & Update on macOS
+
+### One-Line Install (Any MacBook — Apple Silicon & Intel)
+```bash
+curl -fsSL https://raw.githubusercontent.com/psudeep/dev-tool-box/main/scripts/install.sh | bash
+```
+This downloads the latest release for your CPU architecture (`arm64` or `x64`), installs **Dev Toolbox.app** into `/Applications`, clears macOS quarantine, and installs the `dev-toolbox` CLI helper.
+
+### Update to Latest Version
+- **In-App Auto-Update Ticker**: When a new GitHub Release is published, Dev Toolbox downloads it in the background and displays a **`Restart to Update`** pill in the top toolbar — click it to atomically update and relaunch. You can also trigger a check anytime via **Dev Toolbox → Check for Updates…** or clicking the version pill (`v1.0.0`).
+- **Terminal Update Command**:
+  ```bash
+  dev-toolbox --update
+  ```
+  Or directly via curl:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/psudeep/dev-tool-box/main/scripts/install.sh | bash -s -- --update
+  ```
+- **Uninstall**:
+  ```bash
+  dev-toolbox --uninstall
+  ```
+
+### Publish a New Release (Maintainers)
+Pushing a `v*` tag triggers `.github/workflows/release.yml` to build and publish signed/ad-hoc macOS `arm64` + `x64` `.dmg` and `.zip` assets to GitHub Releases:
+```bash
+npm run release:patch   # bumps 1.0.0 -> 1.0.1, tags v1.0.1, pushes tag
+npm run release:minor   # bumps 1.0.0 -> 1.1.0, tags v1.1.0, pushes tag
+```
+Or package a local macOS installer directly into `dist/`:
+```bash
+npm run build:mac-arm64 # Apple Silicon DMG + ZIP
+npm run build:mac       # Both Apple Silicon + Intel DMG + ZIP
+```
+
+## 🛠️ Local Development
 
 ### Prerequisites
 
@@ -94,8 +129,8 @@ dev-toolbox/
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/yourusername/dev-toolbox.git
-   cd dev-toolbox
+   git clone https://github.com/psudeep/dev-tool-box.git
+   cd dev-tool-box
    ```
 
 2. **Install dependencies**

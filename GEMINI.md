@@ -34,10 +34,12 @@ dev_tool_box/
 ├── src/
 │   ├── main/
 │   │   ├── main.js              # Electron main process: BrowserWindow, menus, dock icon, IPC handlers
-│   │   └── preload.js           # Secure contextBridge exposing window.electronAPI
+│   │   ├── preload.js           # Secure contextBridge exposing window.electronAPI
+│   │   └── updater.js           # GitHub Releases auto-updater (check, download, atomic macOS .app swap)
 │   ├── components/
 │   │   ├── Home.js / Home.css           # Landing grid of 8 tool cards
 │   │   ├── Sidebar.js / Sidebar.css     # Fixed horizontal top navigation bar (.topnav, 48px)
+│   │   ├── UpdateTicker.js              # Top-bar "Restart to Update" ticker & version pill
 │   │   ├── JsonFormatter.js             # Tool 1: JSON format / minify / validate
 │   │   ├── Decoder.js                   # Tool 2: Base64 encode/decode + JWT inspector
 │   │   ├── CurlConverter.js             # Tool 3: cURL → Fetch / Axios / XHR / Python
@@ -74,9 +76,9 @@ npm start                # Electron only (requires renderer running on port 3004
 npm test                 # Jest unit tests (CRA runner — see Known Gotchas below)
 npm run test:e2e         # Jest E2E tests (jest.e2e.config.js)
 npm run build            # React production build → build/
-npm run build-electron   # Build React + package for current OS
-npm run build-all        # Build React + package for macOS, Windows, and Linux → dist/
-npm run dist             # Build + package without publishing
+npm run build:mac        # Build React + package macOS arm64 & x64 DMG + ZIP → dist/
+npm run release:patch    # Bump patch version, tag vX.Y.Z, push to trigger GitHub Release CI
+npm run release:minor    # Bump minor version, tag vX.Y.Z, push to trigger GitHub Release CI
 ```
 
 ## Architecture Essentials

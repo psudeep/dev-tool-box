@@ -40,7 +40,101 @@ const METHOD_COLORS = {
 };
 
 const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const lsSet = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota */ } };
+
+/* ── response cache (session memory + bounded localStorage) ── */
+const SESSION_RESPONSE_CACHE = new Map();
+const RESPONSE_CACHE_KEY = 'api-response-cache';
+const MAX_PERSISTED_BODY_CHARS = 250000;
+const MAX_CACHED_ENTRIES = 40;
+
+const readPersistedResponseCache = () => lsGet(RESPONSE_CACHE_KEY, {});
+
+const writePersistedResponseCache = (cacheObj) => {
+  const entries = Object.entries(cacheObj);
+  // Keep most recently updated entries within cap
+  const trimmed = entries
+    .sort((a, b) => (b[1]?.cachedAt || 0) - (a[1]?.cachedAt || 0))
+    .slice(0, MAX_CACHED_ENTRIES);
+  lsSet(RESPONSE_CACHE_KEY, Object.fromEntries(trimmed));
+};
+
+const getCachedResponse = (tabId, requestId, allowPersisted = true) => {
+  if (tabId && SESSION_RESPONSE_CACHE.has(tabId)) return SESSION_RESPONSE_CACHE.get(tabId);
+  if (requestId && SESSION_RESPONSE_CACHE.has(`req:${requestId}`)) {
+    return SESSION_RESPONSE_CACHE.get(`req:${requestId}`);
+  }
+  if (!allowPersisted) return null;
+  const persisted = readPersistedResponseCache();
+  return (tabId && persisted[tabId]) || (requestId && persisted[`req:${requestId}`]) || null;
+};
+
+const storeCachedResponse = (tabId, requestId, response, persistToDisk = true) => {
+  if (!response) return;
+  if (tabId) SESSION_RESPONSE_CACHE.set(tabId, response);
+  if (requestId) SESSION_RESPONSE_CACHE.set(`req:${requestId}`, response);
+  if (!persistToDisk) return;
+
+  const bodyStr = typeof response.bodyStr === 'string' ? response.bodyStr : '';
+  if (bodyStr.length > MAX_PERSISTED_BODY_CHARS) return;
+
+  const compact = {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers || {},
+    bodyStr,
+    time: response.time,
+    size: response.size,
+    timestamp: response.timestamp,
+    error: Boolean(response.error),
+    message: response.message || '',
+    cachedAt: Date.now(),
+  };
+  const persisted = readPersistedResponseCache();
+  if (tabId) persisted[tabId] = compact;
+  if (requestId) persisted[`req:${requestId}`] = compact;
+  writePersistedResponseCache(persisted);
+};
+
+const clearCachedResponseFor = (tabId, requestId) => {
+  if (tabId) SESSION_RESPONSE_CACHE.delete(tabId);
+  if (requestId) SESSION_RESPONSE_CACHE.delete(`req:${requestId}`);
+  const persisted = readPersistedResponseCache();
+  if (tabId) delete persisted[tabId];
+  if (requestId) delete persisted[`req:${requestId}`];
+  writePersistedResponseCache(persisted);
+};
+
+const getUniqueCollectionName = (baseName, existingCols) => {
+  const taken = new Set(existingCols.map((c) => c.name.trim().toLowerCase()));
+  const first = `${baseName} (Copy)`;
+  if (!taken.has(first.toLowerCase())) return first;
+  let n = 2;
+  while (taken.has(`${baseName} (Copy ${n})`.toLowerCase())) n++;
+  return `${baseName} (Copy ${n})`;
+};
+
+const extractRequestVars = (tab) => {
+  if (!tab) return [];
+  const found = new Set();
+  const scan = (str) => {
+    if (!str || typeof str !== 'string') return;
+    const re = /\{\{([\w.-]+)\}\}/g;
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      found.add(m[1]);
+    }
+  };
+  scan(tab.url);
+  scan(tab.bearerToken);
+  scan(tab.basicUser);
+  scan(tab.basicPass);
+  scan(tab.bodyRaw);
+  (tab.params || []).forEach((p) => { scan(p.key); scan(p.value); });
+  (tab.headers || []).forEach((h) => { scan(h.key); scan(h.value); });
+  (tab.bodyForm || []).forEach((f) => { scan(f.key); scan(f.value); });
+  return Array.from(found);
+};
 
 const tryFixJson = (s) => {
   const res = repairJson(s);
@@ -77,6 +171,7 @@ const newTab = (overrides = {}) => ({
   basicUser: '',
   basicPass: '',
   response: null,
+  savedResponses: [],
   loading: false,
   dirty: false,
   reqTab: 'params',
@@ -88,8 +183,23 @@ const newTab = (overrides = {}) => ({
 
 /* ── component ────────────────────────────────────────── */
 export default function ApiTester() {
-  /* tabs */
-  const [tabs, setTabs] = useState(() => lsGet('api-tabs', [newTab()]));
+  /* response caching toggle (on by default) */
+  const [cacheResponses, setCacheResponses] = useState(() => {
+    const saved = localStorage.getItem('api-cache-responses');
+    return saved === null ? true : saved === 'true';
+  });
+
+  /* tabs — hydrate cached responses so switching routes/tabs never wipes responses */
+  const [tabs, setTabs] = useState(() => {
+    const cacheEnabled = localStorage.getItem('api-cache-responses') !== 'false';
+    const rawTabs = lsGet('api-tabs', [newTab()]);
+    return rawTabs.map((t) => ({
+      ...t,
+      savedResponses: Array.isArray(t.savedResponses) ? t.savedResponses : [],
+      response: t.response || getCachedResponse(t.id, t.requestId, cacheEnabled),
+      loading: false,
+    }));
+  });
   const [activeId, setActiveId] = useState(() => lsGet('api-active-tab', null) || tabs[0]?.id);
   const tabsRef = useRef(null);
 
@@ -114,7 +224,23 @@ export default function ApiTester() {
   const [importColError, setImportColError] = useState('');
   const [importColDragging, setImportColDragging] = useState(false);
   const [importColFileName, setImportColFileName] = useState('');
+  const [importColConflictMode, setImportColConflictMode] = useState('copy'); // 'copy' | 'replace'
+  const [importColCustomName, setImportColCustomName] = useState('');
   const importFileRef = useRef(null);
+
+  /* save response modal */
+  const [showSaveRespModal, setShowSaveRespModal] = useState(false);
+  const [saveRespName, setSaveRespName] = useState('');
+
+  /* variable hover/click inline editor popover */
+  const [varPopover, setVarPopover] = useState(null); // { name, mode: 'edit'|'add', pinned: bool }
+  const [varEditVal, setVarEditVal] = useState('');
+  const [varTargetEnvId, setVarTargetEnvId] = useState('');
+  const [varNewKey, setVarNewKey] = useState('');
+  const [varNewVal, setVarNewVal] = useState('');
+  const [showAddVarInPop, setShowAddVarInPop] = useState(false);
+  const varPopoverRef = useRef(null);
+  const varHoverTimerRef = useRef(null);
 
   /* modals */
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -207,19 +333,29 @@ export default function ApiTester() {
   useEffect(() => { lsSet('api-collections', collections); }, [collections]);
   useEffect(() => { lsSet('api-environments', environments); }, [environments]);
   useEffect(() => { localStorage.setItem('api-active-env', activeEnvId); }, [activeEnvId]);
+  useEffect(() => { localStorage.setItem('api-cache-responses', String(cacheResponses)); }, [cacheResponses]);
   useEffect(() => {
-    // persist tabs without response (too big)
-    const slim = tabs.map(t => ({ ...t, response: null, loading: false }));
+    // Keep session cache warm for every tab, and persist slim tab metadata + savedResponses
+    tabs.forEach((t) => {
+      if (t.response) {
+        storeCachedResponse(t.id, t.requestId, t.response, cacheResponses);
+      }
+    });
+    const slim = tabs.map((t) => ({ ...t, response: null, loading: false }));
     lsSet('api-tabs', slim);
     lsSet('api-active-tab', activeId);
-  }, [tabs, activeId]);
+  }, [tabs, activeId, cacheResponses]);
 
   /* active tab helpers */
   const at = tabs.find(t => t.id === activeId) || tabs[0] || newTab();
 
+  const UI_ONLY_TAB_KEYS = new Set(['reqTab', 'respTab', 'response', 'loading', 'savedResponses']);
   const upd = useCallback((updates) => {
+    const marksDirty = Object.keys(updates).some((k) => !UI_ONLY_TAB_KEYS.has(k));
     setTabs(prev => prev.map(t =>
-      t.id === activeId ? { ...t, ...updates, dirty: t.requestId ? true : t.dirty } : t
+      t.id === activeId
+        ? { ...t, ...updates, dirty: marksDirty && t.requestId ? true : t.dirty }
+        : t
     ));
   }, [activeId]);
 
@@ -229,6 +365,10 @@ export default function ApiTester() {
       if (methodRef.current && !methodRef.current.contains(e.target)) setMethodOpen(false);
       if (colMenuRef.current && !colMenuRef.current.contains(e.target)) setColMenuOpen(null);
       if (plusMenuRef.current && !plusMenuRef.current.contains(e.target)) setPlusMenuOpen(false);
+      if (varPopoverRef.current && !varPopoverRef.current.contains(e.target)) {
+        setVarPopover(null);
+        setShowAddVarInPop(false);
+      }
     };
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
@@ -506,6 +646,24 @@ export default function ApiTester() {
     return result;
   };
 
+  const syncImportConflictDefaults = (jsonStr) => {
+    try {
+      const parsed = JSON.parse(jsonStr);
+      const colName = (parsed.info?.name || 'Imported Collection').trim();
+      const existing = collections.find(
+        (c) => c.name.trim().toLowerCase() === colName.toLowerCase()
+      );
+      if (existing) {
+        setImportColConflictMode('copy');
+        setImportColCustomName(getUniqueCollectionName(colName, collections));
+      } else {
+        setImportColCustomName('');
+      }
+    } catch {
+      setImportColCustomName('');
+    }
+  };
+
   const doImportCollection = (jsonStr) => {
     let data;
     try {
@@ -521,34 +679,92 @@ export default function ApiTester() {
       return;
     }
 
-    const colName = data.info?.name || 'Imported Collection';
-    const colId = uid();
+    const baseColName = (data.info?.name || 'Imported Collection').trim();
+    const existingCol = collections.find(
+      (c) => c.name.trim().toLowerCase() === baseColName.toLowerCase()
+    );
 
     // Flatten nested folders and parse requests
     const flatItems = flattenPostmanItems(data.item);
     const requests = flatItems.map(parsePostmanRequest);
 
-    // Create the collection
-    const col = { id: colId, name: colName, requests };
-    setCollections(prev => [...prev, col]);
-    setExpandedCols(prev => ({ ...prev, [colId]: true }));
+    let finalName = baseColName;
 
-    // Import collection-level variables as an environment
-    if (data.variable && data.variable.length > 0) {
-      const envId = uid();
-      const envVars = data.variable.map(v => ({
-        key: v.key || '',
-        value: v.value || '',
-      }));
-      const env = { id: envId, name: colName + ' Env', vars: envVars };
-      setEnvironments(prev => [...prev, env]);
-      setActiveEnvId(envId);
+    if (existingCol && importColConflictMode === 'replace') {
+      // Replace existing collection's requests in-place
+      setCollections((prev) =>
+        prev.map((c) => (c.id === existingCol.id ? { ...c, requests } : c))
+      );
+      setExpandedCols((prev) => ({ ...prev, [existingCol.id]: true }));
+      finalName = existingCol.name;
+
+      // Update or create its matching environment
+      if (data.variable && data.variable.length > 0) {
+        const envName = `${finalName} Env`;
+        const envVars = data.variable.map((v) => ({
+          key: v.key || '',
+          value: v.value || '',
+        }));
+        const existingEnv = environments.find(
+          (e) => e.name.trim().toLowerCase() === envName.toLowerCase()
+        );
+        if (existingEnv) {
+          setEnvironments((prev) =>
+            prev.map((e) => (e.id === existingEnv.id ? { ...e, vars: envVars } : e))
+          );
+          setActiveEnvId(existingEnv.id);
+        } else {
+          const envId = uid();
+          setEnvironments((prev) => [...prev, { id: envId, name: envName, vars: envVars }]);
+          setActiveEnvId(envId);
+        }
+      }
+      setToast(`Replaced collection "${finalName}" (${requests.length} requests)`);
+      setTimeout(() => setToast(''), 2800);
+    } else {
+      // New collection OR duplicate copy with custom name
+      if (existingCol) {
+        const candidateName = importColCustomName.trim();
+        if (!candidateName) {
+          setImportColError('Please enter a name for the duplicated collection.');
+          return;
+        }
+        const nameStillTaken = collections.some(
+          (c) => c.name.trim().toLowerCase() === candidateName.toLowerCase()
+        );
+        if (nameStillTaken) {
+          setImportColError(`A collection named "${candidateName}" already exists. Choose a different name or select Replace.`);
+          return;
+        }
+        finalName = candidateName;
+      }
+
+      const colId = uid();
+      const col = { id: colId, name: finalName, requests };
+      setCollections((prev) => [...prev, col]);
+      setExpandedCols((prev) => ({ ...prev, [colId]: true }));
+
+      // Import collection-level variables as an environment
+      if (data.variable && data.variable.length > 0) {
+        const envId = uid();
+        const envVars = data.variable.map((v) => ({
+          key: v.key || '',
+          value: v.value || '',
+        }));
+        const env = { id: envId, name: `${finalName} Env`, vars: envVars };
+        setEnvironments((prev) => [...prev, env]);
+        setActiveEnvId(envId);
+      }
+      setToast(`Imported "${finalName}" (${requests.length} requests)`);
+      setTimeout(() => setToast(''), 2800);
     }
 
     // Reset and close
     setImportColJson('');
     setImportColError('');
     setImportColFileName('');
+    setImportColCustomName('');
+    setImportColConflictMode('copy');
     setShowImportColModal(false);
   };
 
@@ -564,21 +780,130 @@ export default function ApiTester() {
     reader.onload = (e) => {
       const text = e.target.result;
       setImportColJson(text);
+      syncImportConflictDefaults(text);
     };
     reader.onerror = () => setImportColError('Failed to read file');
     reader.readAsText(file);
   };
 
-  /* ── env interpolation ──────────────────────────────── */
+  /* ── env interpolation & inline variable editor ─────── */
+  const getEnvVarValue = useCallback((key) => {
+    const env = environments.find((e) => e.id === activeEnvId);
+    if (!env) return undefined;
+    const found = env.vars.find((v) => v.key === key);
+    return found ? found.value : undefined;
+  }, [environments, activeEnvId]);
+
   const interpolate = useCallback((str) => {
     if (!str) return str;
-    const env = environments.find(e => e.id === activeEnvId);
+    const env = environments.find((e) => e.id === activeEnvId);
     if (!env) return str;
-    return str.replace(/\{\{(\w+)\}\}/g, (_, k) => {
-      const v = env.vars.find(v => v.key === k);
+    return str.replace(/\{\{([\w.-]+)\}\}/g, (_, k) => {
+      const v = env.vars.find((item) => item.key === k);
       return v ? v.value : `{{${k}}}`;
     });
   }, [environments, activeEnvId]);
+
+  const pickDefaultWritableEnvId = () => {
+    if (activeEnvId && activeEnvId !== 'none') return activeEnvId;
+    const firstReal = environments.find((e) => e.id !== 'none');
+    return firstReal ? firstReal.id : '__new__';
+  };
+
+  const openVarPopover = (name, { mode = 'edit', pinned = false } = {}) => {
+    if (varHoverTimerRef.current) {
+      clearTimeout(varHoverTimerRef.current);
+      varHoverTimerRef.current = null;
+    }
+    const targetId = pickDefaultWritableEnvId();
+    const targetEnv = environments.find((e) => e.id === targetId);
+    const existing = targetEnv?.vars.find((v) => v.key === name);
+    setVarTargetEnvId(targetId);
+    setVarEditVal(existing ? existing.value : '');
+    setVarNewKey('');
+    setVarNewVal('');
+    setShowAddVarInPop(mode === 'add');
+    setVarPopover((prev) => ({
+      name,
+      mode,
+      pinned: pinned || (prev?.name === name && prev?.pinned) || mode === 'add',
+    }));
+  };
+
+  const scheduleCloseVarPopover = () => {
+    if (varHoverTimerRef.current) clearTimeout(varHoverTimerRef.current);
+    varHoverTimerRef.current = setTimeout(() => {
+      setVarPopover((prev) => {
+        if (!prev || prev.pinned) return prev;
+        return null;
+      });
+    }, 220);
+  };
+
+  const cancelCloseVarPopover = () => {
+    if (varHoverTimerRef.current) {
+      clearTimeout(varHoverTimerRef.current);
+      varHoverTimerRef.current = null;
+    }
+  };
+
+  const upsertEnvVariable = (keyName, valueStr, chosenEnvId) => {
+    const cleanKey = (keyName || '').trim();
+    if (!cleanKey) return false;
+
+    if (!chosenEnvId || chosenEnvId === 'none' || chosenEnvId === '__new__') {
+      const envId = uid();
+      const newEnv = { id: envId, name: 'Default Env', vars: [{ key: cleanKey, value: valueStr }] };
+      setEnvironments((prev) => [...prev, newEnv]);
+      setActiveEnvId(envId);
+      setVarTargetEnvId(envId);
+      return true;
+    }
+
+    setEnvironments((prev) =>
+      prev.map((env) => {
+        if (env.id !== chosenEnvId) return env;
+        const exists = env.vars.some((v) => v.key === cleanKey);
+        return {
+          ...env,
+          vars: exists
+            ? env.vars.map((v) => (v.key === cleanKey ? { ...v, value: valueStr } : v))
+            : [...env.vars, { key: cleanKey, value: valueStr }],
+        };
+      })
+    );
+    if (activeEnvId !== chosenEnvId) {
+      setActiveEnvId(chosenEnvId);
+    }
+    return true;
+  };
+
+  const handleSaveVarFromPopover = () => {
+    if (!varPopover?.name) return;
+    if (upsertEnvVariable(varPopover.name, varEditVal, varTargetEnvId)) {
+      setToast(`Updated {{${varPopover.name}}}`);
+      setTimeout(() => setToast(''), 2000);
+      setVarPopover(null);
+      setShowAddVarInPop(false);
+    }
+  };
+
+  const handleAddNewVarFromPopover = () => {
+    const cleanKey = varNewKey.trim();
+    if (!cleanKey) return;
+    if (upsertEnvVariable(cleanKey, varNewVal, varTargetEnvId)) {
+      setToast(`Added variable {{${cleanKey}}}`);
+      setTimeout(() => setToast(''), 2000);
+      setVarNewKey('');
+      setVarNewVal('');
+      if (varPopover?.mode === 'add') {
+        setVarPopover(null);
+        setShowAddVarInPop(false);
+      } else {
+        setShowAddVarInPop(false);
+      }
+    }
+  };
 
   /* ── build request parts ───────────────────────────── */
   const buildUrl = (tab = at) => {
@@ -809,16 +1134,101 @@ export default function ApiTester() {
     }
   };
 
-  /* ── collections ────────────────────────────────────── */
+  /* ── collections & saved responses ──────────────────── */
   const loadRequest = (req, colId) => {
     // Check if already open in a tab
     const existing = tabs.find(t => t.requestId === req.id);
     if (existing) { setActiveId(existing.id); return; }
+    const cachedResp = getCachedResponse(null, req.id, cacheResponses);
     addTab({
-      ...req, id: uid(), dirty: false,
-      collectionId: colId, requestId: req.id,
-      response: null, loading: false, reqTab: 'params', respTab: 'body',
+      ...req,
+      id: uid(),
+      dirty: false,
+      collectionId: colId,
+      requestId: req.id,
+      savedResponses: Array.isArray(req.savedResponses) ? req.savedResponses : [],
+      response: cachedResp || null,
+      loading: false,
+      reqTab: 'params',
+      respTab: 'body',
     });
+  };
+
+  const openSaveRespModal = () => {
+    if (!at.response) return;
+    const timeLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    setSaveRespName(`${at.response.status} ${at.response.statusText || 'Response'} — ${timeLabel}`);
+    setShowSaveRespModal(true);
+  };
+
+  const doSaveResponse = () => {
+    if (!at.response || !saveRespName.trim()) return;
+    const entry = {
+      id: uid(),
+      name: saveRespName.trim(),
+      status: at.response.status,
+      statusText: at.response.statusText || '',
+      headers: at.response.headers || {},
+      bodyStr: at.response.bodyStr || '',
+      time: at.response.time || 0,
+      size: at.response.size || 0,
+      timestamp: at.response.timestamp || new Date().toISOString(),
+      error: Boolean(at.response.error),
+      message: at.response.message || '',
+    };
+    const nextSaved = [entry, ...(at.savedResponses || [])];
+    upd({ savedResponses: nextSaved });
+    if (at.collectionId && at.requestId) {
+      setCollections((prev) =>
+        prev.map((col) =>
+          col.id !== at.collectionId
+            ? col
+            : {
+                ...col,
+                requests: col.requests.map((r) =>
+                  r.id === at.requestId ? { ...r, savedResponses: nextSaved } : r
+                ),
+              }
+        )
+      );
+    }
+    setShowSaveRespModal(false);
+    setSaveRespName('');
+    setToast(`Saved response "${entry.name}"`);
+    setTimeout(() => setToast(''), 2200);
+  };
+
+  const deleteSavedResponse = (savedId) => {
+    const nextSaved = (at.savedResponses || []).filter((s) => s.id !== savedId);
+    upd({ savedResponses: nextSaved });
+    if (at.collectionId && at.requestId) {
+      setCollections((prev) =>
+        prev.map((col) =>
+          col.id !== at.collectionId
+            ? col
+            : {
+                ...col,
+                requests: col.requests.map((r) =>
+                  r.id === at.requestId ? { ...r, savedResponses: nextSaved } : r
+                ),
+              }
+        )
+      );
+    }
+  };
+
+  const loadSavedResponse = (saved) => {
+    upd({
+      response: { ...saved, fromSaved: saved.name },
+      respTab: 'body',
+    });
+    setToast(`Loaded saved response "${saved.name}"`);
+    setTimeout(() => setToast(''), 2000);
+  };
+
+  const clearCurrentResponse = () => {
+    clearCachedResponseFor(at.id, at.requestId);
+    upd({ response: null });
   };
 
   const openSaveModal = () => {
@@ -832,7 +1242,7 @@ export default function ApiTester() {
 
   const doSave = () => {
     if (!saveReqName.trim() || !saveToColId) return;
-    const snap = { method: at.method, url: at.url, params: at.params, headers: at.headers, bodyType: at.bodyType, bodyRaw: at.bodyRaw, bodyForm: at.bodyForm || [{ key: '', value: '', enabled: true }], rawLang: at.rawLang || 'JSON', authType: at.authType, bearerToken: at.bearerToken, basicUser: at.basicUser, basicPass: at.basicPass };
+    const snap = { method: at.method, url: at.url, params: at.params, headers: at.headers, bodyType: at.bodyType, bodyRaw: at.bodyRaw, bodyForm: at.bodyForm || [{ key: '', value: '', enabled: true }], rawLang: at.rawLang || 'JSON', authType: at.authType, bearerToken: at.bearerToken, basicUser: at.basicUser, basicPass: at.basicPass, savedResponses: at.savedResponses || [] };
     setCollections(prev => prev.map(col => {
       if (col.id !== saveToColId) return col;
       const existing = at.requestId ? col.requests.find(r => r.id === at.requestId) : null;
@@ -1005,6 +1415,23 @@ export default function ApiTester() {
 
   const resolvedUrl = interpolate(at.url);
   const hasVars = at.url !== resolvedUrl;
+  const requestVars = extractRequestVars(at);
+
+  const importPreview = (() => {
+    if (!importColJson || !importColJson.trim()) return null;
+    try {
+      const parsed = JSON.parse(importColJson);
+      const name = (parsed.info?.name || 'Imported Collection').trim();
+      const itemCount = flattenPostmanItems(parsed.item).length;
+      const varCount = (parsed.variable || []).length;
+      const existingMatch = collections.find(
+        (c) => c.name.trim().toLowerCase() === name.toLowerCase()
+      );
+      return { name, itemCount, varCount, existingMatch };
+    } catch {
+      return null;
+    }
+  })();
 
   // breadcrumb
   const parentCol = at.collectionId ? collections.find(c => c.id === at.collectionId) : null;
@@ -1243,6 +1670,188 @@ export default function ApiTester() {
           </button>
         </div>
 
+        {/* ── Interactive {{variable}} pills + hover/click editor ── */}
+        {(requestVars.length > 0 || varPopover) && (
+          <div className="apt-var-bar" ref={varPopoverRef}>
+            <span className="apt-var-bar-label">Variables:</span>
+            <div className="apt-var-chips">
+              {requestVars.map((varName) => {
+                const val = getEnvVarValue(varName);
+                const isDefined = val !== undefined && val !== '';
+                const isOpen = varPopover?.name === varName && varPopover?.mode === 'edit';
+                return (
+                  <button
+                    key={varName}
+                    type="button"
+                    className={`apt-var-chip ${isDefined ? 'apt-var-chip--set' : 'apt-var-chip--missing'} ${isOpen ? 'apt-var-chip--open' : ''}`}
+                    onMouseEnter={() => openVarPopover(varName, { mode: 'edit', pinned: false })}
+                    onMouseLeave={scheduleCloseVarPopover}
+                    onClick={() => openVarPopover(varName, { mode: 'edit', pinned: true })}
+                    title={isDefined ? `${varName} = ${val} (click or hover to edit)` : `${varName} is not set (click to add value)`}
+                  >
+                    <span className="apt-var-chip-name">{`{{${varName}}}`}</span>
+                    {isDefined ? (
+                      <span className="apt-var-chip-val">{val}</span>
+                    ) : (
+                      <span className="apt-var-chip-unset">unset</span>
+                    )}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                className={`apt-var-add-btn ${varPopover?.mode === 'add' ? 'active' : ''}`}
+                onClick={() => openVarPopover('', { mode: 'add', pinned: true })}
+                title="Add a new environment variable"
+              >
+                + Add Variable
+              </button>
+            </div>
+
+            {varPopover && (
+              <div
+                className="apt-var-popover"
+                role="dialog"
+                aria-label={varPopover.mode === 'add' ? 'Add Environment Variable' : `Edit variable ${varPopover.name}`}
+                onMouseEnter={cancelCloseVarPopover}
+                onMouseLeave={scheduleCloseVarPopover}
+              >
+                <div className="apt-var-pop-head">
+                  <span className="apt-var-pop-title">
+                    {varPopover.mode === 'add' ? 'New Variable' : `{{${varPopover.name}}}`}
+                  </span>
+                  <div className="apt-var-pop-head-right">
+                    <select
+                      aria-label="Target environment"
+                      className="apt-var-env-sel"
+                      value={varTargetEnvId}
+                      onChange={(e) => {
+                        const nextEnvId = e.target.value;
+                        setVarTargetEnvId(nextEnvId);
+                        if (varPopover.name) {
+                          const targetEnv = environments.find((env) => env.id === nextEnvId);
+                          const existing = targetEnv?.vars.find((v) => v.key === varPopover.name);
+                          setVarEditVal(existing ? existing.value : '');
+                        }
+                      }}
+                    >
+                      {environments
+                        .filter((e) => e.id !== 'none')
+                        .map((e) => (
+                          <option key={e.id} value={e.id}>{e.name}</option>
+                        ))}
+                      <option value="__new__">+ Create Default Env</option>
+                    </select>
+                    <button
+                      type="button"
+                      className="apt-var-pop-close"
+                      onClick={() => { setVarPopover(null); setShowAddVarInPop(false); }}
+                      aria-label="Close variable editor"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                </div>
+
+                {varPopover.mode === 'edit' && (
+                  <div className="apt-var-pop-body">
+                    <label className="apt-var-pop-label" htmlFor="apt-var-edit-input">
+                      Value for <code>{varPopover.name}</code>
+                    </label>
+                    <div className="apt-var-pop-row">
+                      <input
+                        id="apt-var-edit-input"
+                        className="apt-field apt-field--mono"
+                        placeholder={`Enter value for ${varPopover.name}...`}
+                        value={varEditVal}
+                        onFocus={() => setVarPopover((p) => (p ? { ...p, pinned: true } : p))}
+                        onChange={(e) => setVarEditVal(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSaveVarFromPopover();
+                          if (e.key === 'Escape') { setVarPopover(null); setShowAddVarInPop(false); }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="apt-var-save-btn"
+                        onClick={handleSaveVarFromPopover}
+                      >
+                        Save
+                      </button>
+                    </div>
+
+                    <div className="apt-var-pop-footer">
+                      <button
+                        type="button"
+                        className="apt-var-link-btn"
+                        onClick={() => {
+                          setVarPopover((p) => (p ? { ...p, pinned: true } : p));
+                          setShowAddVarInPop((s) => !s);
+                        }}
+                      >
+                        {showAddVarInPop ? '− Hide new variable' : '+ Add new variable'}
+                      </button>
+                      <button
+                        type="button"
+                        className="apt-var-link-btn"
+                        onClick={() => {
+                          setVarPopover(null);
+                          setEnvSelId(activeEnvId);
+                          setShowEnvModal(true);
+                        }}
+                      >
+                        Manage All ⚙
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {(showAddVarInPop || varPopover.mode === 'add') && (
+                  <div className="apt-var-pop-add">
+                    <div className="apt-var-pop-label">Add New Variable</div>
+                    <div className="apt-var-pop-add-grid">
+                      <input
+                        aria-label="New variable name"
+                        className="apt-field apt-field--mono"
+                        placeholder="variable_name"
+                        value={varNewKey}
+                        autoFocus={varPopover.mode === 'add'}
+                        onFocus={() => setVarPopover((p) => (p ? { ...p, pinned: true } : p))}
+                        onChange={(e) => setVarNewKey(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleAddNewVarFromPopover();
+                          if (e.key === 'Escape') { setVarPopover(null); setShowAddVarInPop(false); }
+                        }}
+                      />
+                      <input
+                        aria-label="New variable value"
+                        className="apt-field apt-field--mono"
+                        placeholder="value"
+                        value={varNewVal}
+                        onFocus={() => setVarPopover((p) => (p ? { ...p, pinned: true } : p))}
+                        onChange={(e) => setVarNewVal(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleAddNewVarFromPopover();
+                          if (e.key === 'Escape') { setVarPopover(null); setShowAddVarInPop(false); }
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="apt-var-save-btn"
+                        disabled={!varNewKey.trim()}
+                        onClick={handleAddNewVarFromPopover}
+                      >
+                        Add
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ── Request config tabs ── */}
         <div className="apt-req-section" style={{ height: reqHeight }}>
           <div className="apt-req-tabs">
@@ -1422,40 +2031,144 @@ export default function ApiTester() {
           <div className="apt-resp-bar">
             <div className="apt-req-tabs">
               <div className="apt-req-tabs-left">
-                {['body', 'headers', 'code'].map(t => (
+                {['body', 'headers', 'code', 'saved'].map(t => (
                   <button key={t} className={`apt-rtab ${at.respTab === t ? 'active' : ''}`} onClick={() => upd({ respTab: t })}>
-                    {t === 'code' ? 'Code Snippet' : t.charAt(0).toUpperCase() + t.slice(1)}
+                    {t === 'code' ? 'Code Snippet' : t === 'saved' ? 'Saved' : t.charAt(0).toUpperCase() + t.slice(1)}
+                    {t === 'saved' && (at.savedResponses?.length || 0) > 0 && (
+                      <span className="apt-rtab-badge">{at.savedResponses.length}</span>
+                    )}
                   </button>
                 ))}
               </div>
-              {at.response && !at.response.error && (
-                <div className="apt-resp-meta">
-                  <span className={`apt-status ${getStatusClass(at.response.status)}`}>{at.response.status} {at.response.statusText}</span>
-                  <span className="apt-pill">{at.response.time} ms</span>
-                  <span className="apt-pill">{fmtSize(at.response.size)}</span>
-                  <button
-                    className={`apt-copy-btn ${copiedResp ? 'apt-copy-btn--ok' : ''}`}
-                    onClick={() => {
-                      navigator.clipboard.writeText(at.response.bodyStr);
-                      setCopiedResp(true);
-                      setToast('Response copied to clipboard');
-                      setTimeout(() => { setCopiedResp(false); setToast(''); }, 2500);
-                    }}
-                  >{copiedResp ? '✓ Copied' : 'Copy'}</button>
-                </div>
-              )}
-              {at.response?.error && <span className={`apt-status sc-err`}>{at.response.status} {at.response.statusText}</span>}
+              <div className="apt-resp-meta">
+                <button
+                  type="button"
+                  className={`apt-cache-toggle ${cacheResponses ? 'apt-cache-toggle--on' : ''}`}
+                  onClick={() => {
+                    const next = !cacheResponses;
+                    setCacheResponses(next);
+                    setToast(next ? 'Response caching enabled' : 'Response caching disabled');
+                    setTimeout(() => setToast(''), 2000);
+                  }}
+                  title="Auto-cache responses across tabs and app restarts"
+                >
+                  {cacheResponses ? '● Cache On' : '○ Cache Off'}
+                </button>
+                {at.response && !at.response.error && (
+                  <>
+                    <span className={`apt-status ${getStatusClass(at.response.status)}`}>{at.response.status} {at.response.statusText}</span>
+                    <span className="apt-pill">{at.response.time} ms</span>
+                    <span className="apt-pill">{fmtSize(at.response.size)}</span>
+                    <button
+                      type="button"
+                      className="apt-copy-btn"
+                      onClick={openSaveRespModal}
+                      title="Save a named snapshot of this response"
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      className={`apt-copy-btn ${copiedResp ? 'apt-copy-btn--ok' : ''}`}
+                      onClick={() => {
+                        navigator.clipboard.writeText(at.response.bodyStr);
+                        setCopiedResp(true);
+                        setToast('Response copied to clipboard');
+                        setTimeout(() => { setCopiedResp(false); setToast(''); }, 2500);
+                      }}
+                    >{copiedResp ? '✓ Copied' : 'Copy'}</button>
+                    <button
+                      type="button"
+                      className="apt-resp-clear-btn"
+                      onClick={clearCurrentResponse}
+                      title="Clear cached response"
+                    >
+                      ✕
+                    </button>
+                  </>
+                )}
+                {at.response?.error && (
+                  <>
+                    <span className={`apt-status sc-err`}>{at.response.status} {at.response.statusText}</span>
+                    <button
+                      type="button"
+                      className="apt-resp-clear-btn"
+                      onClick={clearCurrentResponse}
+                      title="Clear response"
+                    >
+                      ✕
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
           <div className="apt-resp-body">
-            {at.respTab !== 'code' && at.loading && (
+            {at.respTab !== 'code' && at.respTab !== 'saved' && at.loading && (
               <div className="apt-resp-empty"><div className="apt-spinner" /><p>Sending request…</p></div>
             )}
-            {at.respTab !== 'code' && !at.loading && !at.response && (
+            {at.respTab !== 'code' && at.respTab !== 'saved' && !at.loading && !at.response && (
               <div className="apt-resp-empty">
                 <p>Send request to get a response</p>
                 <span className="apt-shortcut">⌘ ↵</span>
+              </div>
+            )}
+            {/* Saved responses tab */}
+            {at.respTab === 'saved' && (
+              <div className="apt-saved-list">
+                {(at.savedResponses || []).length === 0 ? (
+                  <div className="apt-resp-empty">
+                    <p>No saved responses yet</p>
+                    <span className="apt-hint">Send a request and click &ldquo;Save&rdquo; in the response bar to bookmark snapshots.</span>
+                  </div>
+                ) : (
+                  (at.savedResponses || []).map((saved) => (
+                    <div key={saved.id} className="apt-saved-item">
+                      <div className="apt-saved-item-main">
+                        <div className="apt-saved-item-top">
+                          <span className={`apt-status ${getStatusClass(saved.status)}`}>
+                            {saved.status} {saved.statusText}
+                          </span>
+                          <span className="apt-saved-name">{saved.name}</span>
+                          <span className="apt-pill">{saved.time} ms</span>
+                          <span className="apt-pill">{fmtSize(saved.size)}</span>
+                        </div>
+                        <div className="apt-saved-preview">
+                          {(saved.bodyStr || '').slice(0, 180)}
+                        </div>
+                      </div>
+                      <div className="apt-saved-actions">
+                        <button
+                          type="button"
+                          className="apt-copy-btn"
+                          onClick={() => loadSavedResponse(saved)}
+                        >
+                          Load
+                        </button>
+                        <button
+                          type="button"
+                          className="apt-copy-btn"
+                          onClick={() => {
+                            navigator.clipboard.writeText(saved.bodyStr || '');
+                            setToast('Saved response copied');
+                            setTimeout(() => setToast(''), 2000);
+                          }}
+                        >
+                          Copy
+                        </button>
+                        <button
+                          type="button"
+                          className="apt-resp-clear-btn"
+                          onClick={() => deleteSavedResponse(saved.id)}
+                          title="Delete saved response"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             )}
             {/* Code snippet — always available regardless of response */}
@@ -1480,7 +2193,7 @@ export default function ApiTester() {
                 <SyntaxPre code={generateSnippet(codeLang)} lang={codeLang} />
               </div>
             )}
-            {at.respTab !== 'code' && !at.loading && at.response && (
+            {at.respTab !== 'code' && at.respTab !== 'saved' && !at.loading && at.response && (
               <>
                 {at.respTab === 'body' && (
                   at.response.error
@@ -1577,8 +2290,32 @@ export default function ApiTester() {
         </Modal>
       )}
 
+      {showSaveRespModal && (
+        <Modal title="Save Response Snapshot" onClose={() => setShowSaveRespModal(false)}>
+          <Field label="Response Label">
+            <input
+              className="apt-field"
+              value={saveRespName}
+              onChange={(e) => setSaveRespName(e.target.value)}
+              placeholder="e.g. 200 OK — Valid Token"
+              autoFocus
+              onKeyDown={(e) => e.key === 'Enter' && doSaveResponse()}
+            />
+          </Field>
+          <p className="apt-hint" style={{ margin: '0 0 8px' }}>
+            Saved responses stay attached to this tab (and its collection request) under the <strong>Saved</strong> response tab.
+          </p>
+          <div className="apt-modal-actions">
+            <button className="apt-send-btn" onClick={doSaveResponse} disabled={!saveRespName.trim()}>
+              Save Response
+            </button>
+            <button className="apt-btn-ghost" onClick={() => setShowSaveRespModal(false)}>Cancel</button>
+          </div>
+        </Modal>
+      )}
+
       {showImportColModal && (
-        <Modal title="Import Postman Collection" onClose={() => { setShowImportColModal(false); setImportColJson(''); setImportColError(''); setImportColFileName(''); }} wide>
+        <Modal title="Import Postman Collection" onClose={() => { setShowImportColModal(false); setImportColJson(''); setImportColError(''); setImportColFileName(''); setImportColCustomName(''); }} wide>
           <p className="apt-hint" style={{ margin: 0 }}>
             Import a Postman v2.1 collection (.json). Drag & drop, select a file, or paste the JSON directly.
           </p>
@@ -1607,7 +2344,7 @@ export default function ApiTester() {
               <div className="apt-import-file-info">
                 <span className="apt-import-file-icon">✓</span>
                 <span className="apt-import-file-name">{importColFileName}</span>
-                <button className="apt-import-file-clear" onClick={e => { e.stopPropagation(); setImportColFileName(''); setImportColJson(''); setImportColError(''); }}>✕</button>
+                <button className="apt-import-file-clear" onClick={e => { e.stopPropagation(); setImportColFileName(''); setImportColJson(''); setImportColError(''); setImportColCustomName(''); }}>✕</button>
               </div>
             ) : (
               <>
@@ -1627,7 +2364,13 @@ export default function ApiTester() {
             rows={6}
             placeholder='Paste Postman collection JSON here...'
             value={importColJson}
-            onChange={e => { setImportColJson(e.target.value); setImportColError(''); setImportColFileName(''); }}
+            onChange={e => {
+              const text = e.target.value;
+              setImportColJson(text);
+              setImportColError('');
+              setImportColFileName('');
+              syncImportConflictDefaults(text);
+            }}
           />
 
           {/* Error */}
@@ -1636,24 +2379,93 @@ export default function ApiTester() {
           )}
 
           {/* Preview info */}
-          {importColJson && !importColError && (() => {
-            try {
-              const preview = JSON.parse(importColJson);
-              const itemCount = flattenPostmanItems(preview.item).length;
-              const varCount = (preview.variable || []).length;
-              return (
-                <div className="apt-import-preview">
-                  <span className="apt-import-preview-name">{preview.info?.name || 'Collection'}</span>
-                  <span className="apt-import-preview-meta">{itemCount} request{itemCount !== 1 ? 's' : ''}</span>
-                  {varCount > 0 && <span className="apt-import-preview-meta">{varCount} variable{varCount !== 1 ? 's' : ''} (will create environment)</span>}
-                </div>
-              );
-            } catch { return null; }
-          })()}
+          {importPreview && !importColError && (
+            <div className="apt-import-preview">
+              <span className="apt-import-preview-name">{importPreview.name}</span>
+              <span className="apt-import-preview-meta">{importPreview.itemCount} request{importPreview.itemCount !== 1 ? 's' : ''}</span>
+              {importPreview.varCount > 0 && (
+                <span className="apt-import-preview-meta">
+                  {importPreview.varCount} variable{importPreview.varCount !== 1 ? 's' : ''} ({importPreview.existingMatch && importColConflictMode === 'replace' ? 'will update env' : 'will create env'})
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Duplicate collection conflict resolution */}
+          {importPreview?.existingMatch && (
+            <div className="apt-import-conflict">
+              <div className="apt-import-conflict-head">
+                <span>⚠</span>
+                <span>
+                  A collection named <strong>{importPreview.existingMatch.name}</strong> already exists. Choose how to import:
+                </span>
+              </div>
+
+              <div className="apt-import-conflict-opts">
+                <label className={`apt-conflict-opt ${importColConflictMode === 'copy' ? 'active' : ''}`}>
+                  <input
+                    type="radio"
+                    name="import-conflict-mode"
+                    checked={importColConflictMode === 'copy'}
+                    onChange={() => {
+                      setImportColConflictMode('copy');
+                      setImportColError('');
+                      if (!importColCustomName.trim()) {
+                        setImportColCustomName(getUniqueCollectionName(importPreview.name, collections));
+                      }
+                    }}
+                  />
+                  <div>
+                    <div className="apt-conflict-title">Import as Copy (Duplicate)</div>
+                    <div className="apt-conflict-desc">Keep existing collection and save this import under a new name.</div>
+                  </div>
+                </label>
+
+                {importColConflictMode === 'copy' && (
+                  <div className="apt-conflict-rename">
+                    <label className="apt-form-label" htmlFor="import-rename-input">New Collection Name</label>
+                    <input
+                      id="import-rename-input"
+                      className="apt-field"
+                      value={importColCustomName}
+                      onChange={(e) => { setImportColCustomName(e.target.value); setImportColError(''); }}
+                      placeholder={`${importPreview.name} (Copy)`}
+                    />
+                  </div>
+                )}
+
+                <label className={`apt-conflict-opt ${importColConflictMode === 'replace' ? 'active' : ''}`}>
+                  <input
+                    type="radio"
+                    name="import-conflict-mode"
+                    checked={importColConflictMode === 'replace'}
+                    onChange={() => { setImportColConflictMode('replace'); setImportColError(''); }}
+                  />
+                  <div>
+                    <div className="apt-conflict-title">Replace Existing Collection</div>
+                    <div className="apt-conflict-desc">
+                      Overwrite the {importPreview.existingMatch.requests.length} request{importPreview.existingMatch.requests.length !== 1 ? 's' : ''} in &ldquo;{importPreview.existingMatch.name}&rdquo; with this import.
+                    </div>
+                  </div>
+                </label>
+              </div>
+            </div>
+          )}
 
           <div className="apt-modal-actions">
-            <button className="apt-send-btn" style={{ borderRadius: 4 }} onClick={() => doImportCollection(importColJson)} disabled={!importColJson.trim()}>Import Collection</button>
-            <button className="apt-btn-ghost" onClick={() => { setShowImportColModal(false); setImportColJson(''); setImportColError(''); setImportColFileName(''); }}>Cancel</button>
+            <button
+              className="apt-send-btn"
+              style={{ borderRadius: 4 }}
+              onClick={() => doImportCollection(importColJson)}
+              disabled={!importColJson.trim() || (Boolean(importPreview?.existingMatch) && importColConflictMode === 'copy' && !importColCustomName.trim())}
+            >
+              {importPreview?.existingMatch
+                ? importColConflictMode === 'replace'
+                  ? 'Replace Collection'
+                  : 'Import as Copy'
+                : 'Import Collection'}
+            </button>
+            <button className="apt-btn-ghost" onClick={() => { setShowImportColModal(false); setImportColJson(''); setImportColError(''); setImportColFileName(''); setImportColCustomName(''); }}>Cancel</button>
           </div>
         </Modal>
       )}

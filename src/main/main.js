@@ -1,10 +1,13 @@
-const { app, BrowserWindow, Menu, ipcMain, dialog, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, dialog, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
-const isDev = require('electron-is-dev');
+const { createUpdater } = require('./updater');
+
+const isDev = !app.isPackaged;
 
 let mainWindow;
+let updater;
 
 function resolveAppIcon() {
   const candidates = isDev
@@ -87,6 +90,10 @@ function createMenu() {
             label: app.name,
             submenu: [
               { role: 'about' },
+              {
+                label: 'Check for Updates…',
+                click: () => updater?.checkForUpdates({ silent: false, autoDownload: true }),
+              },
               { type: 'separator' },
               { role: 'services' },
               { type: 'separator' },
@@ -212,6 +219,19 @@ function createMenu() {
       label: 'Help',
       submenu: [
         {
+          label: 'Check for Updates…',
+          click: () => updater?.checkForUpdates({ silent: false, autoDownload: true }),
+        },
+        ...(isDev
+          ? [
+              {
+                label: 'Preview Update Ticker (Dev)',
+                click: () => updater?.simulateUpdate(),
+              },
+            ]
+          : []),
+        { type: 'separator' },
+        {
           label: 'About Dev Toolbox',
           click: () => {
             if (!mainWindow) return;
@@ -249,8 +269,19 @@ app.whenReady().then(() => {
     }
   }
 
+  updater = createUpdater({
+    app,
+    isDev,
+    sendStatus: (payload) => sendToRenderer('update-status', payload),
+  });
+
   createWindow();
   createMenu();
+  updater.startAutoCheck();
+});
+
+app.on('before-quit', () => {
+  updater?.stopAutoCheck();
 });
 
 app.on('window-all-closed', () => {
@@ -267,6 +298,17 @@ app.on('activate', () => {
 
 // IPC handlers
 ipcMain.handle('get-app-version', () => app.getVersion());
+
+ipcMain.handle('update-get-state', () => (updater ? updater.getState() : { status: 'idle', currentVersion: app.getVersion() }));
+ipcMain.handle('update-check', () => (updater ? updater.checkForUpdates({ silent: false, autoDownload: true }) : null));
+ipcMain.handle('update-download', () => (updater ? updater.downloadUpdate() : null));
+ipcMain.handle('update-install', () => (updater ? updater.quitAndInstall() : { ok: false }));
+ipcMain.handle('open-external-url', (_event, url) => {
+  if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+    return shell.openExternal(url);
+  }
+  return false;
+});
 
 function decompressBody(buffer, encoding) {
   const enc = (encoding || '').toLowerCase();

@@ -29,6 +29,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // HTTP proxy — bypass CORS via main process
   httpRequest: (opts) => ipcRenderer.invoke('http-request', opts),
 
+  // Auto-updater controls
+  getUpdateState: () => ipcRenderer.invoke('update-get-state'),
+  checkForUpdates: () => ipcRenderer.invoke('update-check'),
+  downloadUpdate: () => ipcRenderer.invoke('update-download'),
+  quitAndInstallUpdate: () => ipcRenderer.invoke('update-install'),
+  openExternalUrl: (url) => ipcRenderer.invoke('open-external-url', url),
+  onUpdateStatus: (callback) => {
+    ipcRenderer.on('update-status', callback);
+  },
+
   // Cleanup listeners
   removeAllListeners: (channel) => {
     ipcRenderer.removeAllListeners(channel);

@@ -10,7 +10,13 @@
     "start-renderer": "PORT=3004 react-scripts start",
     "build": "react-scripts build",
     "build-electron": "npm run build && electron-builder",
+    "build:mac": "npm run build && electron-builder --mac --publish=never",
+    "build:mac-arm64": "npm run build && electron-builder --mac --arm64 --publish=never",
+    "build:mac-x64": "npm run build && electron-builder --mac --x64 --publish=never",
     "build-all": "npm run build && electron-builder --mac --win --linux",
+    "release:patch": "npm version patch && git push origin main --follow-tags",
+    "release:minor": "npm version minor && git push origin main --follow-tags",
+    "release:major": "npm version major && git push origin main --follow-tags",
     "test": "react-scripts test",
     "test:e2e": "jest --config=jest.e2e.config.js",
     "eject": "react-scripts eject",
@@ -19,33 +25,64 @@
     "pack": "electron-builder --dir",
     "prepack": "npm run build"
   },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/psudeep/dev-tool-box.git"
+  },
   "build": {
+    "extends": null,
     "appId": "com.devtools.toolbox",
     "productName": "Dev Toolbox",
     "directories": {
+      "buildResources": "assets",
       "output": "dist"
     },
     "files": [
       "build/**/*",
       "src/main/**/*",
-      "node_modules/**/*"
+      "package.json",
+      "!node_modules/**/*"
     ],
-    "icon": "build/icon.png",
+    "extraResources": [
+      {
+        "from": "assets/icon.png",
+        "to": "icon.png"
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "psudeep",
+        "repo": "dev-tool-box",
+        "releaseType": "release"
+      }
+    ],
+    "icon": "assets/icon.png",
     "mac": {
-      "icon": "build/icon.icns",
+      "icon": "assets/icon.icns",
       "category": "public.app-category.developer-tools",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "artifactName": "Dev-Toolbox-${version}-${arch}.${ext}",
       "target": [
         {
           "target": "dmg",
           "arch": [
-            "x64",
-            "arm64"
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
           ]
         }
       ]
     },
     "win": {
-      "icon": "build/icon.ico",
+      "icon": "assets/icon.ico",
       "target": [
         {
           "target": "nsis",
@@ -57,7 +94,7 @@
       ]
     },
     "linux": {
-      "icon": "build/icon.png",
+      "icon": "assets/icon.png",
       "target": [
         {
           "target": "AppImage",
@@ -93,14 +130,10 @@
     "@codemirror/lang-json": "^6.0.1",
     "@codemirror/lang-markdown": "^6.3.3",
     "@codemirror/theme-one-dark": "^6.1.2",
-    "@monaco-editor/react": "^4.6.0",
     "@uiw/react-codemirror": "^4.21.13",
     "axios": "^1.5.0",
     "codemirror": "^6.0.1",
     "dompurify": "^3.0.5",
-    "js-beautify": "^1.14.9",
-    "jsonlint": "^1.6.3",
-    "jwt-decode": "^3.1.2",
     "marked": "^9.1.2",
     "react": "^18.2.0",
     "react-color": "^2.19.3",
