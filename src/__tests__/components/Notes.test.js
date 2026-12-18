@@ -1,10 +1,13 @@
 import React from 'react';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import Notes from '../../components/Notes';
+import { resetStorageCacheForTests } from '../../utils/storage';
 
 describe('Notes', () => {
   beforeEach(() => {
     localStorage.clear();
+    resetStorageCacheForTests();
+    window.electronAPI.storeGetAllSync.mockReturnValue({});
   });
 
   test('opens by default with left notes list and right rich editor page', () => {

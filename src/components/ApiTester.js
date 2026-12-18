@@ -4,6 +4,7 @@ import { json } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
 import axios from 'axios';
 import { repairJson } from '../utils/jsonRepair';
+import { storeGet, storeSet, storeGetString, storeSetString } from '../utils/storage';
 import './ApiTester.css';
 
 /* ── common HTTP headers for autocomplete ────────────── */
@@ -39,8 +40,8 @@ const METHOD_COLORS = {
   PATCH: '#50e3c2', DELETE: '#f93e3e', HEAD: '#9012fe', OPTIONS: '#0d5aa7',
 };
 
-const lsGet = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
-const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* quota */ } };
+const lsGet = (k, d, opts) => storeGet(k, d, opts);
+const lsSet = (k, v) => storeSet(k, v);
 
 /* ── response cache (session memory + bounded localStorage) ── */
 const SESSION_RESPONSE_CACHE = new Map();
@@ -185,14 +186,21 @@ const newTab = (overrides = {}) => ({
 export default function ApiTester() {
   /* response caching toggle (on by default) */
   const [cacheResponses, setCacheResponses] = useState(() => {
-    const saved = localStorage.getItem('api-cache-responses');
-    return saved === null ? true : saved === 'true';
+    const saved = storeGetString('api-cache-responses', '');
+    return saved === '' ? true : saved === 'true';
   });
 
   /* tabs — hydrate cached responses so switching routes/tabs never wipes responses */
   const [tabs, setTabs] = useState(() => {
-    const cacheEnabled = localStorage.getItem('api-cache-responses') !== 'false';
-    const rawTabs = lsGet('api-tabs', [newTab()]);
+    const cacheEnabled = storeGetString('api-cache-responses', 'true') !== 'false';
+    const rawTabs = lsGet('api-tabs', [newTab()], {
+      isDefault: (v) =>
+        Array.isArray(v) &&
+        v.length === 1 &&
+        !v[0]?.url &&
+        !v[0]?.collectionId &&
+        v[0]?.name === 'New Request',
+    });
     return rawTabs.map((t) => ({
       ...t,
       savedResponses: Array.isArray(t.savedResponses) ? t.savedResponses : [],
@@ -206,8 +214,16 @@ export default function ApiTester() {
   /* collections & envs */
   const [collections, setCollections] = useState(() => lsGet('api-collections', []));
   const [expandedCols, setExpandedCols] = useState({});
-  const [environments, setEnvironments] = useState(() => lsGet('api-environments', DEFAULT_ENVS));
-  const [activeEnvId, setActiveEnvId] = useState(() => localStorage.getItem('api-active-env') || 'none');
+  const [environments, setEnvironments] = useState(() =>
+    lsGet('api-environments', DEFAULT_ENVS, {
+      isDefault: (v) =>
+        Array.isArray(v) &&
+        v.length === 1 &&
+        v[0]?.id === 'none' &&
+        (!v[0].vars || v[0].vars.length === 0),
+    })
+  );
+  const [activeEnvId, setActiveEnvId] = useState(() => storeGetString('api-active-env', 'none') || 'none');
 
   /* UI */
   const [methodOpen, setMethodOpen] = useState(false);
@@ -267,7 +283,7 @@ export default function ApiTester() {
 
   /* resizable sidebar */
   const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const saved = localStorage.getItem('api-sidebar-width');
+    const saved = storeGetString('api-sidebar-width', '');
     return saved ? parseInt(saved, 10) : 260;
   });
   const isSbDragging = useRef(false);
@@ -288,7 +304,7 @@ export default function ApiTester() {
     };
     const onUp = () => {
       isSbDragging.current = false;
-      localStorage.setItem('api-sidebar-width', String(latestW));
+      storeSetString('api-sidebar-width', String(latestW));
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
       document.body.style.cursor = '';
@@ -332,8 +348,8 @@ export default function ApiTester() {
   /* persist */
   useEffect(() => { lsSet('api-collections', collections); }, [collections]);
   useEffect(() => { lsSet('api-environments', environments); }, [environments]);
-  useEffect(() => { localStorage.setItem('api-active-env', activeEnvId); }, [activeEnvId]);
-  useEffect(() => { localStorage.setItem('api-cache-responses', String(cacheResponses)); }, [cacheResponses]);
+  useEffect(() => { storeSetString('api-active-env', activeEnvId); }, [activeEnvId]);
+  useEffect(() => { storeSetString('api-cache-responses', String(cacheResponses)); }, [cacheResponses]);
   useEffect(() => {
     // Keep session cache warm for every tab, and persist slim tab metadata + savedResponses
     tabs.forEach((t) => {

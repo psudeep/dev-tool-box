@@ -3,11 +3,13 @@ const path = require('path');
 const fs = require('fs');
 const zlib = require('zlib');
 const { createUpdater } = require('./updater');
+const { createWorkspaceStore } = require('./store');
 
 const isDev = !app.isPackaged;
 
 let mainWindow;
 let updater;
+let workspaceStore;
 
 function resolveAppIcon() {
   const candidates = isDev
@@ -134,6 +136,14 @@ function createMenu() {
             }
           },
         },
+        {
+          label: 'Open Data Folder',
+          click: () => {
+            if (workspaceStore) {
+              shell.openPath(workspaceStore.getDataDir());
+            }
+          },
+        },
         { type: 'separator' },
         isMac ? { role: 'close' } : { role: 'quit' },
       ],
@@ -254,6 +264,7 @@ function createMenu() {
 app.setName('Dev Toolbox');
 
 app.whenReady().then(() => {
+  workspaceStore = createWorkspaceStore(app.getPath('userData'));
   const { image: appIcon, iconPath } = resolveAppIcon();
 
   if (process.platform === 'darwin') {
@@ -282,6 +293,7 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   updater?.stopAutoCheck();
+  workspaceStore?.flush();
 });
 
 app.on('window-all-closed', () => {
@@ -308,6 +320,20 @@ ipcMain.handle('open-external-url', (_event, url) => {
     return shell.openExternal(url);
   }
   return false;
+});
+
+// Persistent disk store IPC handlers
+ipcMain.on('store-get-all-sync', (event) => {
+  event.returnValue = workspaceStore ? workspaceStore.getAll() : {};
+});
+ipcMain.handle('store-set', (_event, key, value) => {
+  return workspaceStore ? workspaceStore.set(key, value) : false;
+});
+ipcMain.handle('store-remove', (_event, key) => {
+  return workspaceStore ? workspaceStore.remove(key) : false;
+});
+ipcMain.handle('open-data-folder', () => {
+  return workspaceStore ? shell.openPath(workspaceStore.getDataDir()) : '';
 });
 
 function decompressBody(buffer, encoding) {

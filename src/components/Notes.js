@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import DOMPurify from 'dompurify';
+import { storeGet, storeSet, storeGetString, storeSetString } from '../utils/storage';
 import './Notes.css';
 
 const STORAGE_NOTES_KEY = 'dev-toolbox-notes';
@@ -43,14 +44,7 @@ console.log('Stored locally &amp; offline-ready');</code></pre><p><br></p>`,
   updatedAt: Date.now(),
 };
 
-const lsGet = (key, fallback) => {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
-};
+const lsGet = (key, fallback, opts) => storeGet(key, fallback, opts);
 
 const stripHtml = (html) => {
   if (!html) return '';
@@ -92,12 +86,14 @@ const createEmptyNote = () => ({
 
 const Notes = () => {
   const [notes, setNotes] = useState(() => {
-    const saved = lsGet(STORAGE_NOTES_KEY, null);
+    const saved = lsGet(STORAGE_NOTES_KEY, null, {
+      isDefault: (v) => Array.isArray(v) && v.length === 1 && v[0]?.id === 'welcome-note',
+    });
     return Array.isArray(saved) && saved.length > 0 ? saved : [WELCOME_NOTE];
   });
 
   const [activeId, setActiveId] = useState(() => {
-    const savedActive = localStorage.getItem(STORAGE_ACTIVE_KEY);
+    const savedActive = storeGetString(STORAGE_ACTIVE_KEY, '');
     return savedActive || null;
   });
 
@@ -105,7 +101,7 @@ const Notes = () => {
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'pinned'
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(() => {
-    const saved = parseInt(localStorage.getItem(STORAGE_SIDEBAR_KEY), 10);
+    const saved = parseInt(storeGetString(STORAGE_SIDEBAR_KEY, ''), 10);
     return Number.isFinite(saved) ? Math.max(210, Math.min(400, saved)) : 275;
   });
   const [toast, setToast] = useState('');
@@ -143,16 +139,12 @@ const Notes = () => {
 
   // Persist notes & active selection
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_NOTES_KEY, JSON.stringify(notes));
-    } catch {
-      // Ignore quota errors
-    }
+    storeSet(STORAGE_NOTES_KEY, notes);
   }, [notes]);
 
   useEffect(() => {
     if (effectiveActiveId) {
-      localStorage.setItem(STORAGE_ACTIVE_KEY, effectiveActiveId);
+      storeSetString(STORAGE_ACTIVE_KEY, effectiveActiveId);
     }
   }, [effectiveActiveId]);
 
@@ -584,7 +576,7 @@ const Notes = () => {
 
     const onUp = () => {
       isResizingRef.current = false;
-      localStorage.setItem(STORAGE_SIDEBAR_KEY, String(latestW));
+      storeSetString(STORAGE_SIDEBAR_KEY, String(latestW));
       document.removeEventListener('mousemove', onMove);
       document.removeEventListener('mouseup', onUp);
       document.body.style.cursor = '';

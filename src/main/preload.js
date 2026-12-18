@@ -39,6 +39,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('update-status', callback);
   },
 
+  // Origin-independent persistent disk store (survives app updates & dev/prod switches)
+  storeGetAllSync: () => ipcRenderer.sendSync('store-get-all-sync'),
+  storeSet: (key, value) => ipcRenderer.invoke('store-set', key, value),
+  storeRemove: (key) => ipcRenderer.invoke('store-remove', key),
+  openDataFolder: () => ipcRenderer.invoke('open-data-folder'),
+
   // Cleanup listeners
   removeAllListeners: (channel) => {
     ipcRenderer.removeAllListeners(channel);

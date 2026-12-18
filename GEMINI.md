@@ -90,6 +90,7 @@ npm run release:minor    # Bump minor version, tag vX.Y.Z, push to trigger GitHu
   - `platform` (`process.platform` for macOS traffic-light clearance & shortcut labels)
   - `getAppVersion()` → `ipcMain.handle('get-app-version')`
   - `showSaveDialog()` → `ipcMain.handle('show-save-dialog')`
+  - `storeGetAllSync()` / `storeSet(key, val)` / `storeRemove(key)` / `openDataFolder()` → origin-independent workspace disk store (`src/main/store.js`, `<userData>/data/workspace.json`)
   - `httpRequest(opts)` → `ipcMain.handle('http-request')` (CORS-free Node `http`/`https` proxy with redirect following and gzip/br/deflate decompression)
   - `onNavigateTo(cb)` ← `webContents.send('navigate-to', route)` (wired in `App.js` from Tools menu)
   - `onMenuNew(cb)` / `onMenuOpen(cb)` ← File menu events (`menu-new` wired in `ApiTester`)
@@ -104,8 +105,9 @@ npm run release:minor    # Bump minor version, tag vX.Y.Z, push to trigger GitHu
 
 ### State & Persistence
 - Most tools are purely ephemeral `useState` components with no cross-tool state.
-- `ApiTester` persists workspace state in `localStorage`: `api-tabs`, `api-active-tab`, `api-collections`, `api-environments`, `api-active-env`, `api-sidebar-width` (request history is in-memory only, capped at 50 entries).
-- `Notes` persists notes and UI state in `localStorage`: `dev-toolbox-notes`, `dev-toolbox-active-note`, `dev-toolbox-notes-sidebar-width` (sanitized with `DOMPurify`).
+- `ApiTester` and `Notes` persist workspace state via `src/utils/storage.js` into an origin-independent atomic JSON disk store (`src/main/store.js`, stored at `<userData>/data/workspace.json`, accessible via **File → Open Data Folder**), with automatic one-time migration from legacy `localStorage` and browser fallback:
+  - `ApiTester`: `api-tabs`, `api-active-tab`, `api-collections`, `api-environments`, `api-active-env`, `api-sidebar-width`, `api-cache-responses`, `api-response-cache` (request history is in-memory only, capped at 50 entries).
+  - `Notes`: `dev-toolbox-notes`, `dev-toolbox-active-note`, `dev-toolbox-notes-sidebar-width` (sanitized with `DOMPurify`).
 - Global UI is **dark-first** using CSS tokens in `src/index.css` (`#0f1117` / `#151821` / `#1c202c`, warm copper `#e8955f` + cobalt `#3b82f6`). CodeMirror-based tools expose a per-component `isDarkMode` checkbox defaulting to `true`.
 
 ## Key Gotchas & Notes

@@ -1,6 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import ApiTester from '../../components/ApiTester';
+import { resetStorageCacheForTests } from '../../utils/storage';
 
 const SAMPLE_POSTMAN_COLLECTION = JSON.stringify({
   info: {
@@ -22,7 +23,9 @@ const SAMPLE_POSTMAN_COLLECTION = JSON.stringify({
 describe('ApiTester', () => {
   beforeEach(() => {
     localStorage.clear();
+    resetStorageCacheForTests();
     jest.clearAllMocks();
+    window.electronAPI.storeGetAllSync.mockReturnValue({});
     window.electronAPI.httpRequest.mockResolvedValue({
       status: 200,
       statusText: 'OK',
