@@ -121,7 +121,7 @@ if [[ -z "$RELEASE_JSON" ]]; then
   exit 1
 fi
 
-PARSED="$(python3 - "$ARCH" <<'PYEOF' <<<"$RELEASE_JSON"
+PARSED="$(python3 -c '
 import json, sys
 
 arch = sys.argv[1]
@@ -148,11 +148,10 @@ def pick(lst):
 
 chosen = pick(zips) or pick(dmgs)
 if not chosen:
-    print(f"{version}\t\t")
+    print(version + "\t\t")
 else:
-    print(f"{version}\t{chosen['name']}\t{chosen['browser_download_url']}")
-PYEOF
-)"
+    print(version + "\t" + chosen["name"] + "\t" + chosen["browser_download_url"])
+' "$ARCH" <<<"$RELEASE_JSON")"
 
 LATEST_VERSION="$(cut -f1 <<<"$PARSED")"
 ASSET_NAME="$(cut -f2 <<<"$PARSED")"
@@ -191,13 +190,13 @@ if [[ "$ASSET_NAME" == *.zip ]]; then
   mkdir -p "$EXTRACT_DIR"
   echo "Extracting archive..."
   ditto -xk "$ARCHIVE_PATH" "$EXTRACT_DIR"
-  STAGED_APP="$(find "$EXTRACT_DIR" -maxdepth 2 -name "*.app" | head -n 1)"
+  STAGED_APP="$(find "$EXTRACT_DIR" -maxdepth 2 -name "*.app" -print -quit)"
 elif [[ "$ASSET_NAME" == *.dmg ]]; then
   MOUNT_DIR="${TMP_DIR}/mnt"
   mkdir -p "$MOUNT_DIR"
   echo "Mounting DMG..."
   hdiutil attach "$ARCHIVE_PATH" -mountpoint "$MOUNT_DIR" -nobrowse -quiet
-  SRC_APP="$(find "$MOUNT_DIR" -maxdepth 2 -name "*.app" | head -n 1)"
+  SRC_APP="$(find "$MOUNT_DIR" -maxdepth 2 -name "*.app" -print -quit)"
   if [[ -n "$SRC_APP" ]]; then
     STAGED_APP="${TMP_DIR}/${APP_NAME}.app"
     ditto "$SRC_APP" "$STAGED_APP"
