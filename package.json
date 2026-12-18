@@ -1,6 +1,6 @@
 {
   "name": "dev-toolbox",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "A mini all-in-one utility for developers",
   "main": "src/main/main.js",
   "homepage": "./",
