@@ -1,5 +1,5 @@
 {
-  "name": "dev-toolbox",
+  "name": "dev-toolbox-cli",
   "version": "1.0.2",
   "description": "CLI installer and launcher for Dev Toolbox — offline-first desktop developer utilities (API Tester, JSON Repair, JWT Decoder, Regex, Notes, and more)",
   "keywords": [
@@ -26,7 +26,7 @@
   "license": "MIT",
   "author": "Prashant Sudeep",
   "bin": {
-    "dev-toolbox": "./bin/dev-toolbox.js"
+    "dev-toolbox": "bin/dev-toolbox.js"
   },
   "files": [
     "bin/",

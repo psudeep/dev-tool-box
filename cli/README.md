@@ -6,7 +6,7 @@ Cross-platform CLI installer and launcher for **[Dev Toolbox](https://github.com
 
 ```bash
 # Install globally (works on macOS, Windows, and Linux)
-npm install -g dev-toolbox
+npm install -g dev-toolbox-cli
 
 # Launch Dev Toolbox (auto-downloads the native desktop app on first run)
 dev-toolbox
@@ -18,7 +18,7 @@ dev-toolbox --update
 Or run directly with `npx`:
 
 ```bash
-npx dev-toolbox
+npx dev-toolbox-cli
 ```
 
 ## Included Utilities

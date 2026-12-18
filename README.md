@@ -87,13 +87,13 @@ dev-toolbox/
 
 ### Option 1: Install via npm (macOS, Windows & Linux)
 ```bash
-npm install -g dev-toolbox
+npm install -g dev-toolbox-cli
 dev-toolbox            # Installs the latest native app for your OS & launches it
 dev-toolbox --update   # Updates to the latest GitHub Release
 ```
 Or run directly without global install:
 ```bash
-npx dev-toolbox
+npx dev-toolbox-cli
 ```
 
 ### Option 2: One-Line macOS Installer (Apple Silicon & Intel)
