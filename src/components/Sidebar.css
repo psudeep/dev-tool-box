@@ -331,3 +331,26 @@
 @keyframes updSpin {
   to { transform: rotate(360deg); }
 }
+
+
+/* Web-only Desktop App CTA pill (Cloudflare Pages / browser mode) */
+.upd-web-cta {
+  align-items: center;
+  background: var(--accent-warm-soft, rgba(232, 149, 95, 0.14));
+  border: 1px solid rgba(232, 149, 95, 0.42);
+  border-radius: 999px;
+  color: var(--accent-warm, #e8955f);
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  gap: 5px;
+  padding: 3px 10px;
+  text-decoration: none;
+  transition: background 0.14s ease, color 0.14s ease;
+  white-space: nowrap;
+}
+.upd-web-cta:hover {
+  background: var(--accent-warm, #e8955f);
+  color: #0f1117;
+}

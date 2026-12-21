@@ -109,4 +109,16 @@ describe('UpdateTicker UI', () => {
     fireEvent.click(restartBtn);
     expect(window.electronAPI.quitAndInstallUpdate).toHaveBeenCalledTimes(1);
   });
+
+  test('renders Desktop App download link when running in web browser without electronAPI', () => {
+    const savedApi = window.electronAPI;
+    delete window.electronAPI;
+    try {
+      render(<UpdateTicker />);
+      const link = screen.getByRole('link', { name: /Desktop App/i });
+      expect(link).toHaveAttribute('href', 'https://github.com/psudeep/dev-tool-box/releases/latest');
+    } finally {
+      window.electronAPI = savedApi;
+    }
+  });
 });

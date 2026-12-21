@@ -56,7 +56,19 @@ const UpdateTicker = () => {
   }, [update.status]);
 
   const api = typeof window !== 'undefined' ? window.electronAPI : null;
-  if (!api) return null;
+  if (!api) {
+    return (
+      <a
+        className="upd-web-cta"
+        href="https://github.com/psudeep/dev-tool-box/releases/latest"
+        target="_blank"
+        rel="noopener noreferrer"
+        title="Download the Dev Toolbox Desktop App for macOS, Windows, and Linux (CORS-free API Tester & Git Sync)"
+      >
+        ⬇ Desktop App
+      </a>
+    );
+  }
 
   const handleCheck = () => {
     setDismissed(false);

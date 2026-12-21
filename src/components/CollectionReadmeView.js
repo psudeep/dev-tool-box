@@ -8,6 +8,7 @@ import {
   extractCollectionAuthSummary,
   generateCollectionReadme,
 } from '../utils/collectionReadme';
+import { countCollectionRequests } from '../utils/collectionTree';
 
 function replaceUrlInMarkdown(md, envLabel, oldUrl, nextUrl) {
   if (!md) return md;
@@ -85,7 +86,7 @@ export default function CollectionReadmeView({
       summary: readme.summary,
     });
     onUpdateReadme(collection.id, regenerated);
-    onToast?.(`Synced README with ${(collection.requests || []).length} API(s) & workflow diagram`);
+    onToast?.(`Synced README with ${countCollectionRequests(collection)} API(s) & workflow diagram`);
   };
 
   const handleInsertMermaid = (kind) => {
@@ -127,7 +128,7 @@ export default function CollectionReadmeView({
         <div className="apt-readme-title-wrap">
           <span className="apt-readme-pin">📌 Pinned README</span>
           <h2 className="apt-readme-title">{collection.name}</h2>
-          <span className="apt-pill">{(collection.requests || []).length} APIs</span>
+          <span className="apt-pill">{countCollectionRequests(collection)} APIs</span>
           {authSummary.map((a) => (
             <span key={a.method} className="apt-readme-auth-pill">
               🔐 {a.method}

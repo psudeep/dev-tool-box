@@ -4,6 +4,8 @@
  * UAT/Prod base URLs, authentication methods, API endpoints, and end-to-end sequence flow.
  */
 
+import { getAllCollectionRequests } from './collectionTree';
+
 export const MERMAID_TEMPLATES = {
   sequence: `\`\`\`mermaid
 sequenceDiagram
@@ -64,7 +66,7 @@ function detectAuthLabel(req) {
 
 export function extractCollectionAuthSummary(collection) {
   const counts = new Map();
-  (collection?.requests || []).forEach((req) => {
+  getAllCollectionRequests(collection).forEach(({ req }) => {
     const label = detectAuthLabel(req);
     counts.set(label, (counts.get(label) || 0) + 1);
   });
@@ -109,7 +111,7 @@ export function inferBaseUrls(collection, environments = []) {
 
   // Fall back to origins found in the collection's request URLs
   if (!uatBaseUrl || !prodBaseUrl) {
-    (collection?.requests || []).forEach((req) => {
+    getAllCollectionRequests(collection).forEach(({ req }) => {
       const origin = extractOrigin(req.url);
       if (!origin) return;
       if (!uatBaseUrl && /uat|stage|staging|beta|dev|qa|localhost/i.test(origin)) {
@@ -129,7 +131,9 @@ export function inferBaseUrls(collection, environments = []) {
 }
 
 export function generateWorkflowMermaid(collection) {
-  const reqs = (collection?.requests || []).slice(0, 8);
+  const reqs = getAllCollectionRequests(collection)
+    .map(({ req }) => req)
+    .slice(0, 8);
   if (reqs.length === 0) {
     return MERMAID_TEMPLATES.sequence;
   }
@@ -154,7 +158,7 @@ export function generateWorkflowMermaid(collection) {
 
 export function generateCollectionReadme(collection, environments = [], overrides = {}) {
   const name = collection?.name || 'API Collection';
-  const reqs = collection?.requests || [];
+  const reqEntries = getAllCollectionRequests(collection);
   const inferred = inferBaseUrls(collection, environments);
   const uatBaseUrl = overrides.uatBaseUrl ?? collection?.readme?.uatBaseUrl ?? inferred.uatBaseUrl;
   const prodBaseUrl = overrides.prodBaseUrl ?? collection?.readme?.prodBaseUrl ?? inferred.prodBaseUrl;
@@ -168,11 +172,12 @@ export function generateCollectionReadme(collection, environments = [], override
       : '- **No Auth configured yet** — configure Bearer Token, Basic Auth, or API Key headers per request.';
 
   const endpointRows =
-    reqs.length > 0
-      ? reqs
-          .map((r) => {
+    reqEntries.length > 0
+      ? reqEntries
+          .map(({ req: r, folderPath }) => {
             const method = `\`${(r.method || 'GET').toUpperCase()}\``;
-            const rName = (r.name || 'Untitled').replace(/\|/g, '\\|');
+            const prefix = folderPath.length ? `${folderPath.join(' / ')} / ` : '';
+            const rName = `${prefix}${r.name || 'Untitled'}`.replace(/\|/g, '\\|');
             const rUrl = (r.url || '—').replace(/\|/g, '\\|');
             const auth = detectAuthLabel(r);
             const body = r.bodyType && r.bodyType !== 'none' ? r.bodyType : '—';

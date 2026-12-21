@@ -226,6 +226,7 @@ async function inspectRepo(repoPath) {
   const colCount = readResourceDir(path.join(repoPath, 'collections')).length;
   const envCount = readResourceDir(path.join(repoPath, 'environments')).length;
   const noteCount = readResourceDir(path.join(repoPath, 'notes')).length;
+  const flowCount = readResourceDir(path.join(repoPath, 'workflows')).length;
 
   return {
     ok: true,
@@ -241,6 +242,7 @@ async function inspectRepo(repoPath) {
       collections: colCount,
       environments: envCount,
       notes: noteCount,
+      workflows: flowCount,
     },
   };
 }
@@ -271,6 +273,9 @@ function exportWorkspaceToRepo({ repoPath, format = 'yaml', includeNotes = true,
   const notes = includeNotes && Array.isArray(workspaceData['dev-toolbox-notes'])
     ? workspaceData['dev-toolbox-notes']
     : [];
+  const workflows = Array.isArray(workspaceData['api-workflows'])
+    ? workspaceData['api-workflows']
+    : [];
 
   const projectMeta = {
     schemaVersion: 1,
@@ -282,6 +287,7 @@ function exportWorkspaceToRepo({ repoPath, format = 'yaml', includeNotes = true,
       collections: collections.length,
       environments: environments.length,
       notes: notes.length,
+      workflows: workflows.length,
     },
   };
 
@@ -293,6 +299,9 @@ function exportWorkspaceToRepo({ repoPath, format = 'yaml', includeNotes = true,
 
   syncResourceDir(path.join(repoPath, 'collections'), collections, safeFormat, 'name');
   syncResourceDir(path.join(repoPath, 'environments'), environments, safeFormat, 'name');
+  if (workflows.length > 0 || fs.existsSync(path.join(repoPath, 'workflows'))) {
+    syncResourceDir(path.join(repoPath, 'workflows'), workflows, safeFormat, 'name');
+  }
   if (includeNotes) {
     syncResourceDir(path.join(repoPath, 'notes'), notes, safeFormat, 'title');
   }
@@ -312,6 +321,7 @@ function importRepoToWorkspace({ repoPath, workspaceStore }) {
   const collections = readResourceDir(path.join(repoPath, 'collections'));
   const repoEnvs = readResourceDir(path.join(repoPath, 'environments'));
   const notes = readResourceDir(path.join(repoPath, 'notes'));
+  const workflows = readResourceDir(path.join(repoPath, 'workflows'));
 
   const defaultNoneEnv = { id: 'none', name: 'No Environment', vars: [] };
   const mergedEnvs = [defaultNoneEnv, ...repoEnvs.filter((e) => e && e.id !== 'none')];
@@ -321,6 +331,9 @@ function importRepoToWorkspace({ repoPath, workspaceStore }) {
     workspaceStore.set('api-environments', mergedEnvs);
     if (notes.length > 0) {
       workspaceStore.set('dev-toolbox-notes', notes);
+    }
+    if (workflows.length > 0) {
+      workspaceStore.set('api-workflows', workflows);
     }
   }
 
@@ -335,6 +348,7 @@ function importRepoToWorkspace({ repoPath, workspaceStore }) {
       'api-collections': collections,
       'api-environments': mergedEnvs,
       ...(notes.length > 0 ? { 'dev-toolbox-notes': notes } : {}),
+      ...(workflows.length > 0 ? { 'api-workflows': workflows } : {}),
     },
   };
 }

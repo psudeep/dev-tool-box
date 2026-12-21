@@ -2737,3 +2737,102 @@
   overflow-y: auto;
   padding: 20px 26px 36px;
 }
+
+
+/* ═══════════════════════════════════════════════════════════
+   SIDEBAR COLLECTIONS | FLOWS SWITCHER & NESTED FOLDERS
+   ═══════════════════════════════════════════════════════════ */
+.apt-sb-tabs {
+  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  display: grid;
+  flex-shrink: 0;
+  gap: 4px;
+  grid-template-columns: 1fr 1fr;
+  padding: 6px 8px;
+}
+.apt-sb-tab {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-secondary, #9ba5bc);
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 8px;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.apt-sb-tab:hover {
+  background: var(--bg-elevated, rgba(255, 255, 255, 0.05));
+  color: var(--text-primary, #eef1f7);
+}
+.apt-sb-tab.active {
+  background: var(--accent-warm-soft, rgba(232, 149, 95, 0.14));
+  border-color: rgba(232, 149, 95, 0.38);
+  color: var(--accent-warm, #e8955f);
+}
+
+/* Nested folder rows inside collections */
+.apt-folder-row {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 5px;
+  padding: 5px 8px 5px 18px;
+  position: relative;
+  user-select: none;
+}
+.apt-folder-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.apt-folder-ico {
+  color: var(--text-secondary, #9ba5bc);
+  flex-shrink: 0;
+}
+.apt-folder-name {
+  color: var(--text-primary, #dbe2f0);
+  flex: 1;
+  font-size: 12.5px;
+  font-weight: 500;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.apt-folder-acts {
+  align-items: center;
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.apt-folder-row:hover .apt-folder-acts {
+  opacity: 1;
+}
+
+/* Workflows sidebar list */
+.apt-flow-row {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  padding: 7px 10px;
+}
+.apt-flow-row:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+.apt-flow-row.active {
+  background: var(--bg-elevated, #232837);
+}
+.apt-flow-ico {
+  color: #a78bfa;
+  font-size: 12px;
+  font-weight: 700;
+}
+.apt-flow-meta {
+  color: var(--text-muted, #677189);
+  font-size: 10.5px;
+}
+.apt-tab-m--flow {
+  color: #a78bfa;
+  font-weight: 700;
+}

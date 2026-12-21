@@ -9,9 +9,28 @@ import { storeGet, storeSet, storeGetString, storeSetString } from '../utils/sto
 import { getAccount } from '../utils/account';
 import { parseJwtMeta, findJwtsInResponse } from '../utils/jwtDetect';
 import { generateCollectionReadme } from '../utils/collectionReadme';
+import {
+  createFolder,
+  getAllCollectionFolders,
+  countCollectionRequests,
+  findRequestLocation,
+  addFolderToCollection,
+  renameFolderInCollection,
+  deleteFolderFromCollection,
+  upsertRequestInCollection,
+  updateRequestInCollection,
+  deleteRequestFromCollection,
+  parsePostmanTree,
+  toPostmanItems,
+} from '../utils/collectionTree';
+import {
+  createEmptyWorkflow,
+  createWorkflowFromCollection,
+} from '../utils/workflowEngine';
 import ResponseDiffView from './ResponseDiffView';
 import LoadTestPanel from './LoadTestPanel';
 import CollectionReadmeView from './CollectionReadmeView';
+import WorkflowCanvas from './WorkflowCanvas';
 import './ApiTester.css';
 
 function ApiTesterRouterBridge({ onNavigateReady }) {
@@ -219,6 +238,9 @@ export default function ApiTester() {
       if (Array.isArray(fresh?.['api-environments']) && fresh['api-environments'].length > 0) {
         setEnvironments(fresh['api-environments']);
       }
+      if (Array.isArray(fresh?.['api-workflows'])) {
+        setWorkflows(fresh['api-workflows']);
+      }
     };
     window.addEventListener('dev-toolbox-account-changed', onAccountChanged);
     window.addEventListener('dev-toolbox-workspace-reloaded', onWorkspaceReloaded);
@@ -289,9 +311,12 @@ export default function ApiTester() {
   const [activeId, setActiveId] = useState(() => lsGet('api-active-tab', null) || tabs[0]?.id);
   const tabsRef = useRef(null);
 
-  /* collections & envs */
+  /* collections, folders, workflows & envs */
+  const [sidebarMode, setSidebarMode] = useState('collections'); // 'collections' | 'flows'
   const [collections, setCollections] = useState(() => lsGet('api-collections', []));
+  const [workflows, setWorkflows] = useState(() => lsGet('api-workflows', []));
   const [expandedCols, setExpandedCols] = useState({});
+  const [expandedFolders, setExpandedFolders] = useState({});
   const [environments, setEnvironments] = useState(() =>
     lsGet('api-environments', DEFAULT_ENVS, {
       isDefault: (v) =>
@@ -340,15 +365,20 @@ export default function ApiTester() {
   const [showSaveModal, setShowSaveModal] = useState(false);
   const [saveReqName, setSaveReqName] = useState('');
   const [saveToColId, setSaveToColId] = useState('');
+  const [saveToFolderId, setSaveToFolderId] = useState('');
   const [showNewColModal, setShowNewColModal] = useState(false);
   const [newColName, setNewColName] = useState('');
+  const [newFolderModal, setNewFolderModal] = useState(null); // { colId, parentFolderId } | null
+  const [newFolderName, setNewFolderName] = useState('');
   const [showEnvModal, setShowEnvModal] = useState(false);
   const [envSelId, setEnvSelId] = useState('none');
   const [newEnvName, setNewEnvName] = useState('');
 
-  /* collection context menu + rename */
+  /* collection & folder context menu + rename */
   const [colMenuOpen, setColMenuOpen] = useState(null); // colId or null
   const [renamingCol, setRenamingCol] = useState(null); // { id, name } or null
+  const [folderMenuOpen, setFolderMenuOpen] = useState(null); // folderId or null
+  const [renamingFolder, setRenamingFolder] = useState(null); // { colId, id, name } or null
   const colMenuRef = useRef(null);
   const plusMenuRef = useRef(null);
 
@@ -460,6 +490,7 @@ export default function ApiTester() {
 
   /* persist */
   useEffect(() => { lsSet('api-collections', collections); }, [collections]);
+  useEffect(() => { lsSet('api-workflows', workflows); }, [workflows]);
   useEffect(() => { lsSet('api-environments', environments); }, [environments]);
   useEffect(() => { storeSetString('api-active-env', activeEnvId); }, [activeEnvId]);
   useEffect(() => { storeSetString('api-cache-responses', String(cacheResponses)); }, [cacheResponses]);
@@ -813,16 +844,16 @@ export default function ApiTester() {
       (c) => c.name.trim().toLowerCase() === baseColName.toLowerCase()
     );
 
-    // Flatten nested folders and parse requests
-    const flatItems = flattenPostmanItems(data.item);
-    const requests = flatItems.map(parsePostmanRequest);
+    // Preserve Postman v2.1 nested folders & subfolders
+    const { requests, folders } = parsePostmanTree(data.item, parsePostmanRequest);
+    const totalImported = countCollectionRequests({ requests, folders });
 
     let finalName = baseColName;
 
     if (existingCol && importColConflictMode === 'replace') {
-      // Replace existing collection's requests in-place
+      // Replace existing collection's requests & folders in-place
       setCollections((prev) =>
-        prev.map((c) => (c.id === existingCol.id ? { ...c, requests } : c))
+        prev.map((c) => (c.id === existingCol.id ? { ...c, requests, folders } : c))
       );
       setExpandedCols((prev) => ({ ...prev, [existingCol.id]: true }));
       finalName = existingCol.name;
@@ -848,7 +879,7 @@ export default function ApiTester() {
           setActiveEnvId(envId);
         }
       }
-      setToast(`Replaced collection "${finalName}" (${requests.length} requests)`);
+      setToast(`Replaced collection "${finalName}" (${totalImported} requests)`);
       setTimeout(() => setToast(''), 2800);
     } else {
       // New collection OR duplicate copy with custom name
@@ -869,7 +900,7 @@ export default function ApiTester() {
       }
 
       const colId = uid();
-      const col = { id: colId, name: finalName, requests };
+      const col = { id: colId, name: finalName, requests, folders };
       setCollections((prev) => [...prev, col]);
       setExpandedCols((prev) => ({ ...prev, [colId]: true }));
 
@@ -884,7 +915,7 @@ export default function ApiTester() {
         setEnvironments((prev) => [...prev, env]);
         setActiveEnvId(envId);
       }
-      setToast(`Imported "${finalName}" (${requests.length} requests)`);
+      setToast(`Imported "${finalName}" (${totalImported} requests)`);
       setTimeout(() => setToast(''), 2800);
     }
 
@@ -1404,12 +1435,10 @@ export default function ApiTester() {
         prev.map((col) =>
           col.id !== at.collectionId
             ? col
-            : {
-                ...col,
-                requests: col.requests.map((r) =>
-                  r.id === at.requestId ? { ...r, savedResponses: nextSaved } : r
-                ),
-              }
+            : updateRequestInCollection(col, at.requestId, (r) => ({
+                ...r,
+                savedResponses: nextSaved,
+              }))
         )
       );
     }
@@ -1427,12 +1456,10 @@ export default function ApiTester() {
         prev.map((col) =>
           col.id !== at.collectionId
             ? col
-            : {
-                ...col,
-                requests: col.requests.map((r) =>
-                  r.id === at.requestId ? { ...r, savedResponses: nextSaved } : r
-                ),
-              }
+            : updateRequestInCollection(col, at.requestId, (r) => ({
+                ...r,
+                savedResponses: nextSaved,
+              }))
         )
       );
     }
@@ -1452,38 +1479,182 @@ export default function ApiTester() {
     upd({ response: null });
   };
 
-  const openSaveModal = () => {
-    const name = at.requestId
-      ? collections.flatMap(c => c.requests).find(r => r.id === at.requestId)?.name || at.name
-      : at.url ? (at.url.split('/').pop().split('?')[0] || 'New Request') : 'New Request';
-    setSaveReqName(name);
-    setSaveToColId(at.collectionId || collections[0]?.id || '');
+  const openSaveModal = (presetColId = null, presetFolderId = null) => {
+    const cleanColId = typeof presetColId === 'string' ? presetColId : null;
+    const cleanFolderId = typeof presetFolderId === 'string' ? presetFolderId : null;
+    const targetColId = cleanColId || at.collectionId || collections[0]?.id || '';
+    const targetCol = collections.find((c) => c.id === targetColId);
+    const existingLoc = at.requestId && targetCol ? findRequestLocation(targetCol, at.requestId) : null;
+    const name = existingLoc?.req?.name
+      ? existingLoc.req.name
+      : at.url
+      ? at.url.split('/').pop().split('?')[0] || 'New Request'
+      : 'New Request';
+    setSaveReqName(cleanColId ? 'New Request' : name);
+    setSaveToColId(targetColId);
+    setSaveToFolderId(cleanFolderId !== null ? cleanFolderId : existingLoc?.folderId || '');
     setShowSaveModal(true);
   };
 
   const doSave = () => {
     if (!saveReqName.trim() || !saveToColId) return;
     const snap = { method: at.method, url: at.url, params: at.params, headers: at.headers, bodyType: at.bodyType, bodyRaw: at.bodyRaw, bodyForm: at.bodyForm || [{ key: '', value: '', enabled: true }], rawLang: at.rawLang || 'JSON', authType: at.authType, bearerToken: at.bearerToken, basicUser: at.basicUser, basicPass: at.basicPass, savedResponses: at.savedResponses || [] };
-    setCollections(prev => prev.map(col => {
-      if (col.id !== saveToColId) return col;
-      const existing = at.requestId ? col.requests.find(r => r.id === at.requestId) : null;
-      if (existing) return { ...col, requests: col.requests.map(r => r.id === at.requestId ? { ...r, ...snap, name: saveReqName } : r) };
-      const newReq = { id: uid(), name: saveReqName, ...snap };
-      setTabs(p => p.map(t => t.id === activeId ? { ...t, name: saveReqName, requestId: newReq.id, collectionId: saveToColId, dirty: false } : t));
-      return { ...col, requests: [...col.requests, newReq] };
-    }));
-    if (at.requestId) setTabs(p => p.map(t => t.id === activeId ? { ...t, name: saveReqName, dirty: false } : t));
+    const targetCol = collections.find((c) => c.id === saveToColId);
+    const existingLoc = at.requestId && targetCol ? findRequestLocation(targetCol, at.requestId) : null;
+    const reqId = existingLoc ? at.requestId : uid();
+    const reqData = { id: reqId, name: saveReqName.trim(), ...snap };
+
+    setCollections((prev) =>
+      prev.map((col) =>
+        col.id !== saveToColId
+          ? col
+          : upsertRequestInCollection(col, saveToFolderId || null, reqData)
+      )
+    );
+    setExpandedCols((p) => ({ ...p, [saveToColId]: true }));
+    if (saveToFolderId) {
+      setExpandedFolders((p) => ({ ...p, [saveToFolderId]: true }));
+    }
+    setTabs((p) =>
+      p.map((t) =>
+        t.id === activeId
+          ? { ...t, name: saveReqName.trim(), requestId: reqId, collectionId: saveToColId, dirty: false }
+          : t
+      )
+    );
     setShowSaveModal(false);
   };
 
   const deleteRequest = (colId, reqId) => {
-    setCollections(prev => prev.map(c => c.id === colId ? { ...c, requests: c.requests.filter(r => r.id !== reqId) } : c));
+    setCollections((prev) =>
+      prev.map((c) => (c.id === colId ? deleteRequestFromCollection(c, reqId) : c))
+    );
     setTabs(prev => prev.map(t => t.requestId === reqId ? { ...t, requestId: null, collectionId: null } : t));
+  };
+
+  /* ── folder / subfolder CRUD ───────────────────────── */
+  const openNewFolderModal = (colId, parentFolderId = null) => {
+    setNewFolderName('');
+    setNewFolderModal({ colId, parentFolderId });
+  };
+
+  const createNewFolder = () => {
+    if (!newFolderModal || !newFolderName.trim()) return;
+    const { colId, parentFolderId } = newFolderModal;
+    const folder = createFolder(newFolderName.trim());
+    setCollections((prev) =>
+      prev.map((c) => (c.id === colId ? addFolderToCollection(c, parentFolderId, folder) : c))
+    );
+    setExpandedCols((p) => ({ ...p, [colId]: true }));
+    if (parentFolderId) {
+      setExpandedFolders((p) => ({ ...p, [parentFolderId]: true, [folder.id]: true }));
+    } else {
+      setExpandedFolders((p) => ({ ...p, [folder.id]: true }));
+    }
+    setNewFolderModal(null);
+    setNewFolderName('');
+  };
+
+  const renameFolder = (colId, folderId, name) => {
+    if (!name.trim()) {
+      setRenamingFolder(null);
+      return;
+    }
+    setCollections((prev) =>
+      prev.map((c) => (c.id === colId ? renameFolderInCollection(c, folderId, name.trim()) : c))
+    );
+    setRenamingFolder(null);
+  };
+
+  const deleteFolder = (colId, folderId) => {
+    setCollections((prev) =>
+      prev.map((c) => (c.id === colId ? deleteFolderFromCollection(c, folderId) : c))
+    );
+  };
+
+  /* ── visual workflows CRUD & live execution ────────── */
+  const openWorkflowTab = (wf) => {
+    if (!wf) return;
+    const existing = tabs.find((t) => t.type === 'workflow' && t.workflowId === wf.id);
+    if (existing) {
+      setActiveId(existing.id);
+      return;
+    }
+    addTab({
+      type: 'workflow',
+      workflowId: wf.id,
+      name: wf.name || 'New Flow',
+      method: 'FLOW',
+      dirty: false,
+    });
+  };
+
+  const createAndOpenWorkflow = (wfObj) => {
+    const wf = wfObj || createEmptyWorkflow(`Flow ${workflows.length + 1}`);
+    setWorkflows((prev) => [wf, ...prev]);
+    setSidebarMode('flows');
+    openWorkflowTab(wf);
+  };
+
+  const updateWorkflowById = (nextWf) => {
+    setWorkflows((prev) => prev.map((w) => (w.id === nextWf.id ? nextWf : w)));
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.type === 'workflow' && t.workflowId === nextWf.id ? { ...t, name: nextWf.name } : t
+      )
+    );
+  };
+
+  const deleteWorkflow = (wfId) => {
+    setWorkflows((prev) => prev.filter((w) => w.id !== wfId));
+    setTabs((prev) => {
+      const remaining = prev.filter((t) => !(t.type === 'workflow' && t.workflowId === wfId));
+      return remaining.length ? remaining : [newTab()];
+    });
+  };
+
+  const executeWorkflowHttpRequest = async ({ method, url, headers = {}, body = '' }) => {
+    if (!url) {
+      return { error: true, status: 0, errorMessage: 'Missing URL', body: '' };
+    }
+    const useProxy = window.electronAPI?.httpRequest;
+    if (useProxy) {
+      const res = await window.electronAPI.httpRequest({
+        url,
+        method: method || 'GET',
+        headers,
+        body,
+        timeout: 20000,
+      });
+      if (res.error) {
+        return { error: true, status: 0, errorMessage: res.message || 'Network Error', body: '' };
+      }
+      const rawBody = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+      return { error: false, status: res.status, body: rawBody };
+    }
+    try {
+      let data;
+      if (body) {
+        try { data = JSON.parse(body); } catch { data = body; }
+      }
+      const res = await axios({
+        method: (method || 'GET').toLowerCase(),
+        url,
+        headers,
+        data,
+        timeout: 20000,
+        validateStatus: () => true,
+      });
+      const rawBody = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? '');
+      return { error: false, status: res.status, body: rawBody };
+    } catch (err) {
+      return { error: true, status: err.response?.status || 0, errorMessage: err.message || 'Network Error', body: '' };
+    }
   };
 
   const createCollection = () => {
     if (!newColName.trim()) return;
-    const col = { id: uid(), name: newColName.trim(), requests: [] };
+    const col = { id: uid(), name: newColName.trim(), requests: [], folders: [] };
     setCollections(prev => [...prev, col]);
     setExpandedCols(prev => ({ ...prev, [col.id]: true }));
     setSaveToColId(col.id);
@@ -1519,7 +1690,7 @@ export default function ApiTester() {
         schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
         _exporter_id: 'dev-toolbox',
       },
-      item: col.requests.map(req => {
+      item: toPostmanItems(col, (req) => {
         const item = {
           name: req.name,
           request: {
@@ -1654,8 +1825,178 @@ export default function ApiTester() {
     }
   })();
 
-  // breadcrumb
+  // breadcrumb (supports nested folder path)
   const parentCol = at.collectionId ? collections.find(c => c.id === at.collectionId) : null;
+  const parentReqLoc = parentCol && at.requestId ? findRequestLocation(parentCol, at.requestId) : null;
+  const parentFolderPath = parentReqLoc?.folderPath || [];
+  const saveTargetCol = collections.find((c) => c.id === saveToColId) || null;
+  const saveTargetFolders = saveTargetCol ? getAllCollectionFolders(saveTargetCol) : [];
+  const activeEnvObj = environments.find((e) => e.id === activeEnvId) || environments[0];
+
+  /* Recursive folder / subfolder renderer for Collections sidebar */
+  const renderFolderBranch = (col, folder, depth = 0) => {
+    const isExpanded = Boolean(expandedFolders[folder.id]);
+    const indentPx = 18 + depth * 14;
+    const reqIndentPx = indentPx + 18;
+
+    return (
+      <div key={folder.id} className="apt-folder-branch">
+        <div
+          className="apt-folder-row"
+          style={{ paddingLeft: indentPx }}
+          onClick={() => setExpandedFolders((p) => ({ ...p, [folder.id]: !p[folder.id] }))}
+        >
+          <span className={`apt-col-arrow ${isExpanded ? 'apt-col-arrow--open' : ''}`}>›</span>
+          <svg
+            className="apt-folder-ico"
+            width="13"
+            height="13"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+          </svg>
+
+          {renamingFolder?.id === folder.id ? (
+            <input
+              className="apt-col-rename-input"
+              value={renamingFolder.name}
+              autoFocus
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) =>
+                setRenamingFolder({ colId: col.id, id: folder.id, name: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') renameFolder(col.id, folder.id, renamingFolder.name);
+                if (e.key === 'Escape') setRenamingFolder(null);
+              }}
+              onBlur={() => renameFolder(col.id, folder.id, renamingFolder.name)}
+            />
+          ) : (
+            <span className="apt-folder-name" title={folder.name}>{folder.name}</span>
+          )}
+
+          <div className="apt-folder-acts">
+            <button
+              type="button"
+              className="apt-col-act apt-col-add"
+              title="Add request in this folder"
+              onClick={(e) => {
+                e.stopPropagation();
+                setExpandedCols((p) => ({ ...p, [col.id]: true }));
+                setExpandedFolders((p) => ({ ...p, [folder.id]: true }));
+                openSaveModal(col.id, folder.id);
+              }}
+            >
+              +
+            </button>
+            <div className="apt-col-menu-wrap">
+              <button
+                type="button"
+                className="apt-col-act apt-col-dots"
+                title="Folder options"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setFolderMenuOpen((v) => (v === folder.id ? null : folder.id));
+                }}
+              >
+                ···
+              </button>
+              {folderMenuOpen === folder.id && (
+                <div className="apt-col-menu">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openSaveModal(col.id, folder.id);
+                      setFolderMenuOpen(null);
+                    }}
+                  >
+                    + Add Request
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openNewFolderModal(col.id, folder.id);
+                      setFolderMenuOpen(null);
+                    }}
+                  >
+                    📁 Add Subfolder
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      createAndOpenWorkflow(createWorkflowFromCollection(col, folder.id));
+                      setFolderMenuOpen(null);
+                    }}
+                  >
+                    ⚡ Create Flow from Folder
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setRenamingFolder({ colId: col.id, id: folder.id, name: folder.name });
+                      setFolderMenuOpen(null);
+                    }}
+                  >
+                    ✏ Rename
+                  </button>
+                  <div className="apt-col-menu-divider" />
+                  <button
+                    className="apt-col-menu-danger"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteFolder(col.id, folder.id);
+                      setFolderMenuOpen(null);
+                    }}
+                  >
+                    ✕ Delete Folder
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {isExpanded && (
+          <div className="apt-folder-children">
+            {(folder.folders || []).map((sub) => renderFolderBranch(col, sub, depth + 1))}
+            {(folder.requests || []).map((req) => (
+              <div
+                key={req.id}
+                className={`apt-req ${tabs.some((t) => t.requestId === req.id && t.id === activeId) ? 'apt-req--active' : ''}`}
+                style={{ paddingLeft: reqIndentPx }}
+                onClick={() => loadRequest(req, col.id)}
+              >
+                <span className="apt-req-m" style={{ color: METHOD_COLORS[req.method] }}>
+                  {req.method}
+                </span>
+                <span className="apt-req-n">{req.name}</span>
+                <button
+                  className="apt-req-del"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteRequest(col.id, req.id);
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            ))}
+            {(folder.folders || []).length === 0 && (folder.requests || []).length === 0 && (
+              <div className="apt-req-none" style={{ paddingLeft: reqIndentPx }}>
+                Empty folder — click + to add request
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
   const jsonError =
     at.reqTab === 'body' && at.bodyType === 'raw' && (at.rawLang || 'JSON') === 'JSON'
       ? validateJson(at.bodyRaw)
@@ -1692,11 +2033,37 @@ export default function ApiTester() {
     <div className="apt">
       {inRouter && <ApiTesterRouterBridge onNavigateReady={handleNavigateReady} />}
 
-      {/* ═══ COLLECTIONS PANEL ═══ */}
+      {/* ═══ COLLECTIONS / WORKFLOWS PANEL ═══ */}
       <aside className="apt-sidebar" style={{ width: sidebarWidth, minWidth: sidebarWidth }}>
+        {/* Collections | Flows switcher */}
+        <div className="apt-sb-tabs" role="tablist" aria-label="Workspace sidebar mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarMode === 'collections'}
+            className={`apt-sb-tab ${sidebarMode === 'collections' ? 'active' : ''}`}
+            onClick={() => setSidebarMode('collections')}
+          >
+            Collections
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={sidebarMode === 'flows'}
+            className={`apt-sb-tab ${sidebarMode === 'flows' ? 'active' : ''}`}
+            onClick={() => setSidebarMode('flows')}
+          >
+            ⚡ Flows{workflows.length > 0 ? ` (${workflows.length})` : ''}
+          </button>
+        </div>
+
         <div className="apt-sb-head">
-          <span>Collections</span>
-          <button className="apt-sb-add" onClick={() => setShowNewColModal(true)} title="New Collection">+</button>
+          <span>{sidebarMode === 'collections' ? 'Collections' : 'Workflows'}</span>
+          {sidebarMode === 'collections' ? (
+            <button className="apt-sb-add" onClick={() => setShowNewColModal(true)} title="New Collection">+</button>
+          ) : (
+            <button className="apt-sb-add" onClick={() => createAndOpenWorkflow()} title="New Workflow">+</button>
+          )}
         </div>
 
         {/* env selector */}
@@ -1707,7 +2074,44 @@ export default function ApiTester() {
           <button className="apt-env-btn" onClick={() => { setEnvSelId(activeEnvId); setShowEnvModal(true); }}>⚙</button>
         </div>
 
-        {/* tree */}
+        {/* tree or workflows list */}
+        {sidebarMode === 'flows' ? (
+          <div className="apt-tree">
+            {workflows.length === 0 ? (
+              <div className="apt-tree-empty">
+                <p>No workflows yet</p>
+                <button className="apt-tree-cta" onClick={() => createAndOpenWorkflow()}>
+                  + New Flow
+                </button>
+              </div>
+            ) : (
+              workflows.map((wf) => (
+                <div
+                  key={wf.id}
+                  className={`apt-flow-row ${tabs.some((t) => t.type === 'workflow' && t.workflowId === wf.id && t.id === activeId) ? 'active' : ''}`}
+                  onClick={() => openWorkflowTab(wf)}
+                >
+                  <span className="apt-flow-ico">⚡</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="apt-req-n">{wf.name}</div>
+                    <div className="apt-flow-meta">{(wf.nodes || []).length} blocks</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="apt-req-del"
+                    title="Delete workflow"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteWorkflow(wf.id);
+                    }}
+                  >
+                    ✕
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        ) : (
         <div className="apt-tree">
           {collections.length === 0 && (
             <div className="apt-tree-empty">
@@ -1739,16 +2143,14 @@ export default function ApiTester() {
                   <span className="apt-col-name">{col.name}</span>
                 )}
 
-                {/* + add request to this collection */}
+                {/* + add request directly to this collection */}
                 <button
                   className="apt-col-act apt-col-add"
-                  title="Add new request"
+                  title="Add new request to collection"
                   onClick={e => {
                     e.stopPropagation();
                     setExpandedCols(p => ({ ...p, [col.id]: true }));
-                    setSaveReqName('New Request');
-                    setSaveToColId(col.id);
-                    setShowSaveModal(true);
+                    openSaveModal(col.id, '');
                   }}
                 >+</button>
 
@@ -1762,6 +2164,8 @@ export default function ApiTester() {
                   {colMenuOpen === col.id && (
                     <div className="apt-col-menu">
                       <button onClick={e => { e.stopPropagation(); openCollectionReadme(col); setColMenuOpen(null); }}>📌 Open README Docs</button>
+                      <button onClick={e => { e.stopPropagation(); openNewFolderModal(col.id, null); setColMenuOpen(null); }}>📁 Add Folder</button>
+                      <button onClick={e => { e.stopPropagation(); createAndOpenWorkflow(createWorkflowFromCollection(col)); setColMenuOpen(null); }}>⚡ Create Workflow</button>
                       <button onClick={e => { e.stopPropagation(); setRenamingCol({ id: col.id, name: col.name }); setColMenuOpen(null); }}>✏ Rename</button>
                       <button onClick={e => { e.stopPropagation(); exportCollection(col); }}>⬇ Export Collection (JSON)</button>
                       <div className="apt-col-menu-divider" />
@@ -1771,7 +2175,7 @@ export default function ApiTester() {
                 </div>
               </div>
 
-              {/* Requests list (Pinned README always first) */}
+              {/* Pinned README + Nested Folders + Direct Root Requests */}
               {expandedCols[col.id] && (
                 <div className="apt-col-reqs">
                   <div
@@ -1783,8 +2187,11 @@ export default function ApiTester() {
                     <span className="apt-req-n">README</span>
                     <span className="apt-req-doc-tag">DOCS</span>
                   </div>
-                  {col.requests.length === 0 && <div className="apt-req-none">No requests — click + to add</div>}
-                  {col.requests.map(req => (
+                  {(col.folders || []).map((folder) => renderFolderBranch(col, folder, 0))}
+                  {(col.requests || []).length === 0 && (col.folders || []).length === 0 && (
+                    <div className="apt-req-none">No requests or folders — click + or ···</div>
+                  )}
+                  {(col.requests || []).map(req => (
                     <div
                       key={req.id}
                       className={`apt-req ${tabs.some(t => t.requestId === req.id && t.id === activeId) ? 'apt-req--active' : ''}`}
@@ -1800,6 +2207,7 @@ export default function ApiTester() {
             </div>
           ))}
         </div>
+        )}
 
         {/* Bottom left sidebar footer: Account (Guest default) + Settings */}
         <div className="apt-sb-footer">
@@ -1852,6 +2260,8 @@ export default function ApiTester() {
               >
                 {t.type === 'readme' ? (
                   <span className="apt-tab-m apt-tab-m--doc">📌 DOC</span>
+                ) : t.type === 'workflow' ? (
+                  <span className="apt-tab-m apt-tab-m--flow">⚡ FLOW</span>
                 ) : (
                   <span className="apt-tab-m" style={{ color: METHOD_COLORS[t.method] || '#888' }}>{t.method}</span>
                 )}
@@ -1897,7 +2307,7 @@ export default function ApiTester() {
           </div>
         </div>
 
-        {/* ── Pinned Collection README workspace OR Request/Response workspace ── */}
+        {/* ── Pinned Collection README, Visual Workflow, OR Request/Response workspace ── */}
         {at.type === 'readme' ? (
           <CollectionReadmeView
             collection={collections.find((c) => c.id === at.collectionId)}
@@ -1908,12 +2318,30 @@ export default function ApiTester() {
               setTimeout(() => setToast(''), 2400);
             }}
           />
+        ) : at.type === 'workflow' ? (
+          <WorkflowCanvas
+            workflow={workflows.find((w) => w.id === at.workflowId)}
+            collections={collections}
+            activeEnv={activeEnvObj}
+            executeRequest={executeWorkflowHttpRequest}
+            onChangeWorkflow={updateWorkflowById}
+            onToast={(msg) => {
+              setToast(msg);
+              setTimeout(() => setToast(''), 2600);
+            }}
+          />
         ) : (
           <>
         {/* ── Breadcrumb + actions ── */}
         <div className="apt-crumb-bar">
           <div className="apt-crumb">
             {parentCol && <><span className="apt-crumb-col">{parentCol.name}</span><span className="apt-crumb-sep"> › </span></>}
+            {parentFolderPath.map((fname, idx) => (
+              <React.Fragment key={`${fname}-${idx}`}>
+                <span className="apt-crumb-col">{fname}</span>
+                <span className="apt-crumb-sep"> › </span>
+              </React.Fragment>
+            ))}
             <span className="apt-crumb-req">{at.name}</span>
           </div>
           <div className="apt-crumb-actions">
@@ -2677,11 +3105,59 @@ export default function ApiTester() {
           <Field label="Collection">
             {collections.length === 0
               ? <div className="apt-hint" style={{ textAlign: 'center' }}><p>No collections yet.</p><button className="apt-body-btn" onClick={() => { setShowSaveModal(false); setShowNewColModal(true); }}>+ Create Collection</button></div>
-              : <select className="apt-field" value={saveToColId} onChange={e => setSaveToColId(e.target.value)}>{collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select>}
+              : (
+                <select
+                  aria-label="Target collection"
+                  className="apt-field"
+                  value={saveToColId}
+                  onChange={e => { setSaveToColId(e.target.value); setSaveToFolderId(''); }}
+                >
+                  {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              )}
           </Field>
+          {saveTargetCol && (
+            <Field label="Folder (Optional)">
+              <select
+                aria-label="Target folder"
+                className="apt-field"
+                value={saveToFolderId}
+                onChange={(e) => setSaveToFolderId(e.target.value)}
+              >
+                <option value="">Collection Root (Direct)</option>
+                {saveTargetFolders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {'  '.repeat(f.depth)}📁 {f.pathLabel}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
           <div className="apt-modal-actions">
             <button className="apt-send-btn" onClick={doSave} disabled={!saveReqName.trim() || !saveToColId}>Save</button>
             <button className="apt-btn-ghost" onClick={() => setShowSaveModal(false)}>Cancel</button>
+          </div>
+        </Modal>
+      )}
+
+      {newFolderModal && (
+        <Modal
+          title={newFolderModal.parentFolderId ? 'New Subfolder' : 'New Folder'}
+          onClose={() => { setNewFolderModal(null); setNewFolderName(''); }}
+        >
+          <Field label="Folder Name">
+            <input
+              className="apt-field"
+              value={newFolderName}
+              onChange={(e) => setNewFolderName(e.target.value)}
+              placeholder="e.g. OAuth 2.0 Authorization Code Flow"
+              autoFocus
+              onKeyDown={(e) => e.key === 'Enter' && createNewFolder()}
+            />
+          </Field>
+          <div className="apt-modal-actions">
+            <button className="apt-send-btn" onClick={createNewFolder} disabled={!newFolderName.trim()}>Create Folder</button>
+            <button className="apt-btn-ghost" onClick={() => { setNewFolderModal(null); setNewFolderName(''); }}>Cancel</button>
           </div>
         </Modal>
       )}

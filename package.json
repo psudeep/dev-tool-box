@@ -9,6 +9,7 @@
     "dev": "concurrently \"npm run start-renderer\" \"wait-on http://localhost:3004 && electron .\"",
     "start-renderer": "PORT=3004 react-scripts start",
     "build": "react-scripts build",
+    "build:web": "PUBLIC_URL=/ react-scripts build",
     "build-electron": "npm run build && electron-builder",
     "build:mac": "npm run build && electron-builder --mac --publish=never",
     "build:mac-arm64": "npm run build && electron-builder --mac --arm64 --publish=never",
