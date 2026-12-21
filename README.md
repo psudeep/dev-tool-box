@@ -5,15 +5,39 @@
 <h1 align="center">Dev Toolbox</h1>
 
 <p align="center">
-  A fast, offline-first desktop developer workbench bundling 8 essential utilities into one native app for macOS, Windows, and Linux.
+  A fast, offline-first developer workbench for <strong>Desktop</strong> (macOS, Windows &amp; Linux), <strong>Web</strong>, and <strong>MCP</strong> (Claude Code, Cursor &amp; AI Agents).
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dev-toolbox-cli"><img src="https://img.shields.io/npm/v/dev-toolbox-cli.svg?color=e8955f" alt="npm version" /></a>
-  <a href="https://github.com/psudeep/dev-tool-box/releases"><img src="https://img.shields.io/github/v/release/psudeep/dev-tool-box?color=3b82f6" alt="GitHub Release" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey.svg" alt="Platform" />
-  <img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License" />
+  <a href="https://dev-tool-box.prashant-sudeep89.workers.dev"><img src="https://img.shields.io/badge/Live%20Web%20App-Try%20in%20Browser-e8955f.svg" alt="Live Web App" /></a>
+  <a href="https://dev-tool-box.prashant-sudeep89.workers.dev/mcp"><img src="https://img.shields.io/badge/MCP%20Server-%2Fmcp-a78bfa.svg" alt="MCP Server" /></a>
+  <a href="https://www.npmjs.com/package/dev-toolbox-cli"><img src="https://img.shields.io/npm/v/dev-toolbox-cli.svg?color=3b82f6" alt="npm version" /></a>
+  <a href="https://github.com/psudeep/dev-tool-box/releases"><img src="https://img.shields.io/github/v/release/psudeep/dev-tool-box?color=34d399" alt="GitHub Release" /></a>
+  <img src="https://img.shields.io/badge/license-MIT-lightgrey.svg" alt="License" />
 </p>
+
+## 🌐 Try Live in Browser or Connect via MCP
+
+- **Live Web App:** [https://dev-tool-box.prashant-sudeep89.workers.dev](https://dev-tool-box.prashant-sudeep89.workers.dev)
+- **Remote MCP Server (Streamable HTTP):** `https://dev-tool-box.prashant-sudeep89.workers.dev/mcp`
+
+### Connect to Claude Code (1 Line)
+```bash
+claude mcp add --transport http dev-toolbox https://dev-tool-box.prashant-sudeep89.workers.dev/mcp
+```
+
+### Connect to Cursor / MCP Clients (`mcp.json`)
+```json
+{
+  "mcpServers": {
+    "dev-toolbox": {
+      "url": "https://dev-tool-box.prashant-sudeep89.workers.dev/mcp"
+    }
+  }
+}
+```
+
+**Exposed MCP Tools:** `json_repair_and_format` · `jwt_decode` · `base64_codec` · `curl_convert` · `regex_test` · `color_contrast_check` · `response_diff`
 
 ## 📸 Screenshots
 
@@ -47,14 +71,19 @@
 - Visual color picker with HEX, RGB, RGBA, HSL, and HSLA conversion
 - Live WCAG 2.1 AA/AAA contrast ratio checks and saved palette management
 
-### 📝 Markdown Preview
+### 📝 Markdown & Mermaid Preview
 - Real-time sanitized GitHub Flavored Markdown conversion with Split, Markdown, Preview, and HTML Source modes
+- Built-in offline **Mermaid Code → SVG Diagram** rendering (flowcharts, sequence diagrams, state diagrams) with SVG export
 - Word/character/reading-time stats and standalone HTML export
 
-### 🌐 API Tester
-- CORS-free desktop HTTP proxy with multi-tab editor, Collections, and Postman v2.1 import/export (with Replace vs. Duplicate/Rename conflict handling)
-- Inline hover/click `{{variable}}` editor & quick-add popover, direct cURL paste, header autocomplete, and 7-language code snippets
-- Persistent response caching across tabs/restarts plus bookmarked **Saved Response** snapshots
+### 🌐 API Tester, Visual Workflows & QA Suite
+- CORS-free desktop HTTP proxy with multi-tab editor, **Nested Collection Folders & Subfolders** (plus direct root requests), and Postman v2.1 import/export (with Replace vs. Duplicate/Rename conflict handling)
+- **Visual API Workflows Canvas (`Collections | ⚡ Flows`):** drag-and-drop chained API flows, variable extraction (`$.access_token`), QA assertions, live execution, **Create from Collection/Folder**, and **2x Retina PNG / SVG / Mermaid** export
+- **Pinned Collection README Docs:** auto-generated API summary table, Auth methods, UAT & Prod Base URLs, and live **Mermaid** workflow diagrams inside every collection
+- **QA & Product Load Test Runner:** configurable concurrency, ramp-up, SLA p95 & error-rate gates, body assertions, latency histogram, and Markdown / CSV / HTML executive reports
+- **Side-by-Side Response Diff:** compare current responses against any Saved Response snapshot (with JSON path diff & volatile field filtering)
+- **JWT Badges → 1-Click Decoder Handoff** on Bearer tokens & response tokens, inline hover/click `{{variable}}` editor, resizable History split pane, and 7-language code snippets
+- **Settings, 12 Themes, Guest Account & Built-In Git Sync:** visual dark/light theme gallery, Guest-by-default account management, and in-app Git client syncing resources as **YAML or JSON** files to your GitHub repo
 
 ### 🗒️ Notes Workspace
 - Resizable/collapsible left notes list (search, All/Pinned filters, pin, duplicate, delete) + spacious right rich-text editor

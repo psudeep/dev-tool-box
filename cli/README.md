@@ -10,11 +10,15 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/dev-toolbox-cli"><img src="https://img.shields.io/npm/v/dev-toolbox-cli.svg?color=e8955f" alt="npm version" /></a>
-  <a href="https://github.com/psudeep/dev-tool-box/releases"><img src="https://img.shields.io/github/v/release/psudeep/dev-tool-box?color=3b82f6" alt="GitHub release" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-1c202c" alt="Platforms" />
-  <img src="https://img.shields.io/badge/license-MIT-34d399" alt="MIT License" />
+  <a href="https://dev-tool-box.prashant-sudeep89.workers.dev"><img src="https://img.shields.io/badge/Live%20Web%20App-Try%20in%20Browser-e8955f.svg" alt="Live Web App" /></a>
+  <a href="https://dev-tool-box.prashant-sudeep89.workers.dev/mcp"><img src="https://img.shields.io/badge/MCP%20Server-%2Fmcp-a78bfa.svg" alt="MCP Server" /></a>
+  <a href="https://www.npmjs.com/package/dev-toolbox-cli"><img src="https://img.shields.io/npm/v/dev-toolbox-cli.svg?color=3b82f6" alt="npm version" /></a>
+  <a href="https://github.com/psudeep/dev-tool-box/releases"><img src="https://img.shields.io/github/v/release/psudeep/dev-tool-box?color=34d399" alt="GitHub release" /></a>
+  <img src="https://img.shields.io/badge/license-MIT-1c202c" alt="MIT License" />
 </p>
+
+- **Try Live in Browser:** [https://dev-tool-box.prashant-sudeep89.workers.dev](https://dev-tool-box.prashant-sudeep89.workers.dev)
+- **Use with Claude Code (MCP):** `claude mcp add --transport http dev-toolbox https://dev-tool-box.prashant-sudeep89.workers.dev/mcp`
 
 ---
 
@@ -92,8 +96,8 @@ dev-toolbox --help        # Display CLI usage options
 | `⌘3` / `Ctrl+3` | **cURL Converter** | Parse single-line or multiline cURL commands into Fetch, Axios, XHR, or Python (`requests`) |
 | `⌘4` / `Ctrl+4` | **Regex Tester** | Real-time match highlighting, all 6 JS flags, numbered & named capture groups, and presets |
 | `⌘5` / `Ctrl+5` | **Color Picker** | HEX/RGB/HSL conversion, saved palette, and real-time WCAG 2.1 AA/AAA contrast ratios |
-| `⌘6` / `Ctrl+6` | **Markdown Preview** | Live GFM split view, sanitized HTML output, word/reading-time stats, and standalone HTML export |
-| `⌘7` / `Ctrl+7` | **API Tester** | CORS-free desktop HTTP proxy, multi-tab workspace, Collections, Postman v2.1 import/export (with Replace/Copy conflict handling), cURL paste, Environments with inline hover/click `{{variable}}` editor, persistent response caching & Saved Snapshots, and 7-language code snippets |
+| `⌘6` / `Ctrl+6` | **Markdown & Mermaid** | Live GFM split view, offline Mermaid code-to-SVG diagrams, word/reading-time stats, and HTML export |
+| `⌘7` / `Ctrl+7` | **API Tester & Workflows** | CORS-free desktop HTTP proxy, nested folders/subfolders, Postman v2.1 import/export, Visual Workflows + 2x PNG export, Pinned Collection READMEs (UAT/Prod URLs + Mermaid), QA Load Test Runner, Response Diff, JWT 1-click Decoder handoff, 12 Themes, and built-in YAML/JSON Git Sync |
 | `⌘8` / `Ctrl+8` | **Notes** | Resizable left notes list (search, pin, duplicate) + spacious rich-text page with H1–H4 headings, font family & size controls, bold/italic/underline/strikethrough, interactive checklists, inline code, fenced code blocks, blockquotes, and HTML export |
 
 ### Keyboard Shortcuts

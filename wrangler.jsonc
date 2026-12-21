@@ -1,8 +1,15 @@
 {
-  "name": "dev-toolbox",
+  "name": "dev-tool-box",
+  "main": "worker/index.js",
   "compatibility_date": "2025-04-01",
   "assets": {
     "directory": "./build",
-    "not_found_handling": "single-page-application"
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/mcp",
+      "/mcp/*",
+      "/api/*"
+    ]
   }
 }
