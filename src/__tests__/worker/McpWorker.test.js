@@ -17,10 +17,18 @@ if (typeof global.Response === 'undefined') {
 }
 
 function makeRequest(url, options = {}) {
-  const { method = 'GET', body } = options;
+  const { method = 'GET', body, headers = {} } = options;
+  const headerMap = new Map(
+    Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v)])
+  );
   return {
     url,
     method,
+    headers: {
+      get(key) {
+        return headerMap.get(String(key).toLowerCase()) || null;
+      },
+    },
     async json() {
       if (typeof body === 'string') return JSON.parse(body);
       return body;
@@ -31,13 +39,46 @@ function makeRequest(url, options = {}) {
 describe('Cloudflare Worker Streamable HTTP MCP Server (/mcp)', () => {
   const BASE = 'https://dev-tool-box.prashant-sudeep89.workers.dev';
 
-  test('GET /mcp returns discovery metadata and Claude Code setup command', async () => {
+  test('GET /mcp returns discovery JSON for API clients and HTML setup guide for browsers', async () => {
     const res = await worker.fetch(makeRequest(`${BASE}/mcp`, { method: 'GET' }), {});
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.name).toBe('dev-toolbox-mcp');
     expect(data.claudeCodeSetup).toBe(`claude mcp add --transport http dev-toolbox ${BASE}/mcp`);
+    expect(data.codexSetup).toBe(`codex mcp add dev-toolbox --url ${BASE}/mcp`);
+    expect(data.geminiSetup).toBe(`gemini mcp add --transport http dev-toolbox ${BASE}/mcp`);
     expect(data.tools).toHaveLength(MCP_TOOLS.length);
+
+    const htmlRes = await worker.fetch(
+      makeRequest(`${BASE}/mcp`, {
+        method: 'GET',
+        headers: { Accept: 'text/html,application/xhtml+xml' },
+      }),
+      {}
+    );
+    expect(htmlRes.status).toBe(200);
+    expect(htmlRes.headers.get('Content-Type')).toContain('text/html');
+    expect(htmlRes.headers.get('Vary')).toBe('Accept');
+    const html = await htmlRes.text();
+    expect(html).toContain('Claude Code');
+    expect(html).toContain('OpenAI Codex');
+    expect(html).toContain('Gemini CLI');
+    expect(html).toContain(`claude mcp add --transport http dev-toolbox ${BASE}/mcp`);
+    expect(html).toContain(`codex mcp add dev-toolbox --url ${BASE}/mcp`);
+    expect(html).toContain(`gemini mcp add --transport http dev-toolbox ${BASE}/mcp`);
+    expect(html).toContain('Server Metadata JSON');
+
+    const forcedJsonRes = await worker.fetch(
+      makeRequest(`${BASE}/mcp?format=json`, {
+        method: 'GET',
+        headers: { Accept: 'text/html' },
+      }),
+      {}
+    );
+    expect(forcedJsonRes.status).toBe(200);
+    expect(forcedJsonRes.headers.get('Content-Type')).toContain('application/json');
+    const forcedData = await forcedJsonRes.json();
+    expect(forcedData.endpoint).toBe(`${BASE}/mcp`);
   });
 
   test('OPTIONS /mcp returns 204 CORS preflight and GET /api/health returns ok', async () => {

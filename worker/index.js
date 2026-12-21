@@ -1,6 +1,7 @@
 import { repairJson } from '../src/utils/jsonRepair.js';
 import { computeJsonStructuralDiff } from '../src/utils/responseDiff.js';
 import { parseJwtMeta } from '../src/utils/jwtDetect.js';
+import { renderMcpGuideHtml } from './mcpGuideHtml.js';
 
 const SERVER_NAME = 'dev-toolbox-mcp';
 const SERVER_VERSION = '1.0.5';
@@ -573,15 +574,41 @@ export async function handleMcpRequest(request) {
 
   if (request.method === 'GET') {
     const mcpUrl = `${url.origin}/mcp`;
-    return jsonResponse({
-      name: SERVER_NAME,
-      version: SERVER_VERSION,
-      transport: 'streamable-http',
-      protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
-      endpoint: mcpUrl,
-      claudeCodeSetup: `claude mcp add --transport http dev-toolbox ${mcpUrl}`,
-      tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
-    });
+    const accept = request.headers?.get?.('accept') || '';
+    const wantsJson = url.searchParams.get('format') === 'json';
+
+    if (!wantsJson && accept.includes('text/html')) {
+      const html = renderMcpGuideHtml({
+        mcpUrl,
+        appOrigin: url.origin,
+        version: SERVER_VERSION,
+        tools: MCP_TOOLS,
+      });
+      return new Response(html, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          Vary: 'Accept',
+          ...CORS_HEADERS,
+        },
+      });
+    }
+
+    return jsonResponse(
+      {
+        name: SERVER_NAME,
+        version: SERVER_VERSION,
+        transport: 'streamable-http',
+        protocolVersions: SUPPORTED_PROTOCOL_VERSIONS,
+        endpoint: mcpUrl,
+        claudeCodeSetup: `claude mcp add --transport http dev-toolbox ${mcpUrl}`,
+        codexSetup: `codex mcp add dev-toolbox --url ${mcpUrl}`,
+        geminiSetup: `gemini mcp add --transport http dev-toolbox ${mcpUrl}`,
+        tools: MCP_TOOLS.map((t) => ({ name: t.name, description: t.description })),
+      },
+      200,
+      { Vary: 'Accept' }
+    );
   }
 
   if (request.method === 'DELETE') {
