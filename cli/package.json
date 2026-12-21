@@ -1,6 +1,6 @@
 {
   "name": "dev-toolbox-cli",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "CLI installer and launcher for Dev Toolbox — offline-first desktop developer utilities (API Tester, JSON Repair, JWT Decoder, Regex, Notes, and more)",
   "keywords": [
     "dev-toolbox",
